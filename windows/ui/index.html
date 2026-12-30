@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:">
+<meta name="color-scheme" content="light dark">
+<title>Toss</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="glow wide" data-tint></div>
+<div class="glow near" data-tint></div>
+
+<section class="shelf" aria-label="On this TV">
+  <div class="light" data-tint></div>
+  <h2 id="shelf-title" hidden>On this TV</h2>
+  <p id="shelf-note" hidden></p>
+  <ul id="tiles"></ul>
+</section>
+
+<main class="tv">
+  <svg class="feet" viewBox="-14 0 128 14" preserveAspectRatio="none" aria-hidden="true"><path d="M-1.6 0H1.6L-4.6 14H-7.4ZM98.4 0H101.6L107.4 14H104.6Z"/></svg>
+  <div class="screen">
+    <div class="tint" data-tint></div>
+    <div id="steps" class="off" role="img"><i></i><i></i><i></i></div>
+    <div id="pages" aria-live="polite"></div>
+  </div>
+</main>
+
+<div class="slot off" id="slot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></div>
+<div id="thrown" aria-hidden="true"></div>
+
+<header>
+  <button id="gear" class="chip round" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24"><path d="M10.3 3.6a1.8 1.8 0 0 1 3.4 0l.3.9a1.8 1.8 0 0 0 2.4 1l.9-.4a1.8 1.8 0 0 1 2.4 2.4l-.4.9a1.8 1.8 0 0 0 1 2.4l.9.3a1.8 1.8 0 0 1 0 3.4l-.9.3a1.8 1.8 0 0 0-1 2.4l.4.9a1.8 1.8 0 0 1-2.4 2.4l-.9-.4a1.8 1.8 0 0 0-2.4 1l-.3.9a1.8 1.8 0 0 1-3.4 0l-.3-.9a1.8 1.8 0 0 0-2.4-1l-.9.4a1.8 1.8 0 0 1-2.4-2.4l.4-.9a1.8 1.8 0 0 0-1-2.4l-.9-.3a1.8 1.8 0 0 1 0-3.4l.9-.3a1.8 1.8 0 0 0 1-2.4l-.4-.9a1.8 1.8 0 0 1 2.4-2.4l.9.4a1.8 1.8 0 0 0 2.4-1z"/><circle cx="12" cy="12.8" r="3"/></svg>
+  </button>
+  <button id="update" class="chip" hidden>Restart to update</button>
+  <button id="picker" class="chip" popovertarget="menu" aria-haspopup="menu">
+    <i class="dot"></i><span id="picker-name">Choose TV</span>
+    <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <div id="menu" popover role="menu"></div>
+</header>
+
+<dialog id="address">
+  <form method="dialog">
+    <h2>TV’s IP address</h2>
+    <p>On your TV, look in Settings, Network.</p>
+    <input name="address" placeholder="192.168.1.20" aria-label="TV’s IP address" autocomplete="off" spellcheck="false">
+    <p class="error" role="alert"></p>
+    <footer><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="main">Connect</button></footer>
+  </form>
+</dialog>
+<dialog id="remove">
+  <form method="dialog">
+    <h2></h2>
+    <p>This deletes the app and its data from your TV.</p>
+    <footer><button value="cancel">Cancel</button><button value="ok" class="main danger">Remove</button></footer>
+  </form>
+</dialog>
+</body>
+</html>

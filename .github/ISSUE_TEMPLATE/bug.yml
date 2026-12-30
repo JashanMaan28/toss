@@ -1,0 +1,38 @@
+name: Report a problem
+description: Something in Toss doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the words Toss showed you, if any.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Drop an APK on the window
+        2. …
+  - type: input
+    id: tv
+    attributes:
+      label: Your TV
+      placeholder: Fire TV Stick 4K, Fire OS 8
+  - type: input
+    id: version
+    attributes:
+      label: Version of Toss
+      description: It's in settings, under Update automatically.
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your computer or phone
+      placeholder: Windows 11
+    validations:
+      required: true

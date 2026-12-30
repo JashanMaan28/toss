@@ -1,0 +1,68 @@
+{
+  "name": "toss",
+  "productName": "Toss",
+  "version": "1.1.0",
+  "description": "Drop an Android app and it installs on your TV.",
+  "author": "JashanMaan28",
+  "license": "MIT",
+  "homepage": "https://github.com/JashanMaan28/toss",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JashanMaan28/toss.git",
+    "directory": "windows"
+  },
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "local.toss.windows",
+    "directories": {
+      "output": "../dist/windows",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "ui/**",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "artifactName": "Toss-Setup.${ext}",
+      "deleteAppDataOnUninstall": true
+    },
+    "portable": {
+      "artifactName": "Toss-Portable.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "apk",
+          "apks",
+          "xapk",
+          "apkm"
+        ],
+        "name": "Android app",
+        "role": "Viewer"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

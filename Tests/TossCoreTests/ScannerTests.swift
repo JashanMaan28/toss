@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+@testable import TossCore
+
+private let environment = ProcessInfo.processInfo.environment
+
+@Suite struct ScanResults {
+    @Test func `clean, infected and failed scans are told apart`() throws {
+        #expect(try MalwareScanner.verdict(status: 0, output: "") == .clean)
+        #expect(try MalwareScanner.verdict(status: 1, output: "/a b/x.apk: Andr.Trojan.X-1 FOUND\n") == .infected("Andr.Trojan.X-1"))
+        #expect(throws: ScanError.self) { try MalwareScanner.verdict(status: 2, output: "ERROR: no database") }
+        #expect(throws: ScanError.self) { try MalwareScanner.verdict(status: 15, output: "") }
+    }
+
+    @Test func `skipped content never counts as clean`() {
+        #expect(throws: ScanError.incomplete) {
+            try MalwareScanner.verdict(status: 1, output: "x.apk: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n")
+        }
+    }
+
+    @Test func `a real threat wins over a skipped part`() throws {
+        let output = "x.apk: Heuristics.Limits.Exceeded.MaxFileSize FOUND\nx.apk: Andr.Trojan.X-1 FOUND\n"
+        #expect(try MalwareScanner.verdict(status: 1, output: output) == .infected("Andr.Trojan.X-1"))
+    }
+
+    @Test func `download progress spans several files`() {
+        let meter = DownloadMeter(expected: 100)
+        #expect(meter.read("  10.00MiB/20.00MiB") == 0.1)
+        #expect(meter.read("  20.00MiB/20.00MiB") == 0.2)
+        #expect(meter.read("  0B/80.00MiB") == 0.2)
+        #expect(meter.read("  80.00MiB/80.00MiB") == 1)
+    }
+}
+
+/// Downloads the real scanner: TOSS_TEST_SCANNER=/empty/folder TOSS_TEST_SCAN_FILES=/folder/with/clean.apk+bad.apk+bad.xapk
+@Suite(.enabled(if: environment["TOSS_TEST_SCANNER"] != nil)) struct RealScanner {
+    @Test func `sets up, catches the test virus, and removes itself`() async throws {
+        let scanner = MalwareScanner(folder: URL(filePath: environment["TOSS_TEST_SCANNER"]!).appending(path: "Scan ner"))
+        let files = URL(filePath: environment["TOSS_TEST_SCAN_FILES"]!)
+        #expect(!scanner.isInstalled)
+        try await scanner.install { _ in }
+        #expect(scanner.isInstalled)
+
+        async let clean = scanner.scan(files.appending(path: "clean.apk"))
+        async let bad = scanner.scan(files.appending(path: "bad.apk"))
+        async let nested = scanner.scan(files.appending(path: "bad.xapk"))
+        #expect(try await clean == .clean)
+        #expect(try await bad == .infected("Eicar-Test-Signature"))
+        #expect(try await nested == .infected("Eicar-Test-Signature"))
+
+        scanner.remove()
+        #expect(!FileManager.default.fileExists(atPath: scanner.folder.path))
+    }
+
+    @Test func `turning it off during setup leaves nothing behind`() async throws {
+        let parent = URL(filePath: environment["TOSS_TEST_SCANNER"]!).appending(path: "cancel")
+        let scanner = MalwareScanner(folder: parent.appending(path: "Scanner"))
+        let (started, report) = AsyncStream.makeStream(of: Void.self)
+        let setup = Task { try await scanner.install { if $0 > 0.03 { report.yield() } } }
+        for await _ in started { break }
+        setup.cancel()
+        await #expect(throws: (any Error).self) { try await setup.value }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty)
+    }
+}
