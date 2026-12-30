@@ -18,6 +18,8 @@ First public release. Version 1.0 can't update itself, so install this one by ha
 ### Security
 
 - An app that changes after you approved its scan is scanned again before it installs.
+- Parts of an app that can't be scanned, because they claim to be encrypted, no longer count as clean.
+- On Android, every part of an app is looked up, not only the main one.
 
 ## 1.0.0 - 2026-12-30
 

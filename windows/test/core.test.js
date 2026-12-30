@@ -73,6 +73,7 @@ test('never calls an unfinished scan clean', () => {
   assert.deepEqual(verdict(1, 'scan-1.apk: Andr.Trojan.X-1 FOUND\r\n'), { threat: 'Andr.Trojan.X-1' })
   assert.deepEqual(verdict(1, 'a: Heuristics.Limits.Exceeded.MaxFileSize FOUND\na: Win.Test-1 FOUND\n'), { threat: 'Win.Test-1' })
   assert.throws(() => verdict(1, 'a: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n'), { code: 'INCOMPLETE' })
+  assert.throws(() => verdict(1, 'a: Heuristics.Encrypted.Zip FOUND\n'), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(2, 'ERROR: no database'), { code: 'SCAN_FAILED' })
 })
 

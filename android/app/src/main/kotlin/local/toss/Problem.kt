@@ -32,6 +32,7 @@ fun problem(error: Throwable, name: String, tv: TvDetails): Problem {
         }
         is ScanException -> when (error.reason) {
             ScanException.Reason.Unknown -> Problem("Nobody has checked this app", "VirusTotal hasn’t seen it before. Nothing was sent to your TV.", canContinue = true)
+            ScanException.Reason.PartlyUnknown -> Problem("Part of this app is unchecked", "VirusTotal hasn’t seen all of it. Nothing was sent to your TV.", canContinue = true)
             ScanException.Reason.BadKey -> Problem("VirusTotal refused your key", "Turn scanning off and on in Settings to enter it again.", Problem.Fix.Retry)
             ScanException.Reason.Busy -> Problem("VirusTotal needs a break", "Free keys allow 4 checks a minute.", Problem.Fix.Retry)
             ScanException.Reason.Offline -> Problem("Couldn’t scan this app", "Check your internet connection.", Problem.Fix.Retry)

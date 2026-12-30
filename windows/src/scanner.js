@@ -34,9 +34,9 @@ export function meter(expected = DEFINITIONS_MB) {
 
 export function verdict(status, output) {
   const names = output.split(/\r?\n/).flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
-  const threat = names.find(name => !name.startsWith('Heuristics.Limits.Exceeded'))
+  const threat = names.find(name => !/^Heuristics\.(Limits\.Exceeded|Encrypted)/.test(name))
   if (threat) return { threat }
-  // Part of the file is over the scanner's limits, so a clean result can't be trusted.
+  // Part of the file couldn't be looked at, so a clean result can't be trusted.
   if (names.length) throw new ScanError('INCOMPLETE')
   if (status !== 0) throw new ScanError('SCAN_FAILED', output.slice(-400))
   return { threat: null }
@@ -118,8 +118,9 @@ export class Scanner {
     try {
       await fs.link(file, copy).catch(() => fs.copyFile(file, copy))
       // Past its default limits ClamAV skips content and calls it clean. Raise them, and alert if they're still hit.
+      // It also skips what claims to be encrypted, which Android runs anyway.
       const { status, output } = await run(this.clamscan(this.folder),
-        ['--no-summary', '--infected', '--stdout', '--alert-exceeds-max=yes', '--max-filesize=2000M', '--max-scansize=4000M',
+        ['--no-summary', '--infected', '--stdout', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
           '--max-files=200000', '--max-scantime=900000', '--database=db', name],
         { cwd: this.folder, env: this.env(this.folder), signal })
       return verdict(status, output)

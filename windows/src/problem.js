@@ -24,7 +24,7 @@ export function problem(error, { file, app, tv }) {
     }
   }
   if (error instanceof ScanError) {
-    if (error.code === 'INCOMPLETE') return { ...make('Couldn’t check all of it', 'Parts of this app are too big to scan.'), canContinue: true }
+    if (error.code === 'INCOMPLETE') return { ...make('Couldn’t check all of it', 'Parts of this app can’t be scanned.'), canContinue: true }
     return make('Couldn’t scan this app', 'Try again, or turn off scanning in Settings.', 'retry')
   }
   if (error instanceof InstallError) {

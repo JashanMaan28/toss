@@ -18,6 +18,12 @@ private let environment = ProcessInfo.processInfo.environment
         }
     }
 
+    @Test func `parts that claim to be encrypted aren't clean`() {
+        #expect(throws: ScanError.incomplete) {
+            try MalwareScanner.verdict(status: 1, output: "x.apk: Heuristics.Encrypted.Zip FOUND\n")
+        }
+    }
+
     @Test func `a real threat wins over a skipped part`() throws {
         let output = "x.apk: Heuristics.Limits.Exceeded.MaxFileSize FOUND\nx.apk: Andr.Trojan.X-1 FOUND\n"
         #expect(try MalwareScanner.verdict(status: 1, output: output) == .infected("Andr.Trojan.X-1"))
@@ -47,6 +53,19 @@ private let environment = ProcessInfo.processInfo.environment
         #expect(try await clean == .clean)
         #expect(try await bad == .infected("Eicar-Test-Signature"))
         #expect(try await nested == .infected("Eicar-Test-Signature"))
+
+        // Android runs entries that claim to be encrypted, so the scanner mustn't skip them quietly.
+        let locked = files.appending(path: "locked.apk")
+        var data = try Data(contentsOf: files.appending(path: "clean.apk"))
+        for (signature, flags) in [([0x50, 0x4B, 3, 4], 6), ([0x50, 0x4B, 1, 2], 8)] as [([UInt8], Int)] {
+            var start = data.startIndex
+            while let found = data.range(of: Data(signature), in: start..<data.endIndex) {
+                data[found.lowerBound + flags] |= 1
+                start = found.upperBound
+            }
+        }
+        try data.write(to: locked)
+        await #expect(throws: ScanError.incomplete) { try await scanner.scan(locked) }
 
         scanner.remove()
         #expect(!FileManager.default.fileExists(atPath: scanner.folder.path))

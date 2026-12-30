@@ -34,7 +34,7 @@ struct Problem: Equatable {
                 "\(name) needs Android \(TVDetails.androidVersion(needs))",
                 "Your TV has Android \(TVDetails.androidVersion(tv?.sdk ?? 0)). Look for an older version.")
         case ScanError.incomplete:
-            self.init("Couldn’t check all of it", "Parts of this app are too big to scan.")
+            self.init("Couldn’t check all of it", "Parts of this app can’t be scanned.")
             canContinue = true
         case is ScanError:
             self.init("Couldn’t scan this app", "Try again, or turn off scanning in Settings.", fix: .retry(file))

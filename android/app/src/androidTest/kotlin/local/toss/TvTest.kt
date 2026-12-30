@@ -127,13 +127,15 @@ class TvTest {
         val sum = Scanner.fingerprint(File(asset("v1.apk").path!!))
         var flagged = 0
         val asked = mutableListOf<String>()
+        val known = mutableSetOf(sum, "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f")
+        var isBusy = false
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
             thread { runCatching { while (true) server.accept().use { client ->
                 val lines = generateSequence(client.getInputStream().bufferedReader()::readLine).takeWhile { it.isNotEmpty() }.toList()
                 asked += lines[0]
                 val isKnown = lines.any { it.equals("x-apikey: $key", ignoreCase = true) }
                 val body = """{"data":{"attributes":{"last_analysis_stats":{"malicious":$flagged,"suspicious":0,"undetected":60,"harmless":0}}}}"""
-                val status = if (!isKnown) "401 Unauthorized" else if (sum in lines[0] || "275a021b" in lines[0]) "200 OK" else "404 Not Found"
+                val status = if (!isKnown) "401 Unauthorized" else if (isBusy) "429 Too Many Requests".also { isBusy = false } else if (known.any { it in lines[0] }) "200 OK" else "404 Not Found"
                 client.getOutputStream().write("HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
             } } }
             model.scanServer = "http://127.0.0.1:${server.localPort}"
@@ -154,6 +156,23 @@ class TvTest {
             install("v1.apk").let { assertEquals("Malware found", it.problem?.title); assertTrue(it.problem!!.canContinue) }
             main { model.proceed() }
             waitFor("continuing anyway") { model.install?.stage == Install.Stage.Done }
+            // A clean base says nothing about the parts that come with it.
+            flagged = 0
+            val parts = java.util.zip.ZipFile(File(asset("bundle.xapk").path!!)).use { zip ->
+                zip.entries().asSequence().filter { it.name.endsWith(".apk") }.associate { entry ->
+                    entry.name to Scanner.fingerprint(File(app.cacheDir, "part.apk").apply { zip.getInputStream(entry).use { from -> outputStream().use(from::copyTo) } })
+                }
+            }
+            known += parts.filterKeys { !it.startsWith("config") }.values
+            assertEquals("Part of this app is unchecked", install("bundle.xapk").problem?.title)
+            known += parts.values
+            assertEquals(Install.Stage.Clean, install("bundle.xapk").stage)
+            main { model.cancel() }
+
+            // Free keys get told to wait. A part that comes after that still counts.
+            isBusy = true
+            assertEquals(12, runBlocking { flagged = 12; Scanner(key, "http://127.0.0.1:${server.localPort}", pause = 50).check(listOf(sum)) }.flagged)
+
             // Saying yes to one file doesn't cover another put in its place.
             flagged = 0
             install("v1.apk")
