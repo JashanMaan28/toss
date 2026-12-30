@@ -366,7 +366,7 @@ class Model(private val app: Application) {
             if (key != null && sums != null && sums != item.approved) {
                 update(new.key) { copy(stage = Install.Stage.Scanning) }
                 item.scanned = sums
-                val verdict = (scanServer?.let { Scanner(key, it) } ?: Scanner(key)).check(sums.take(fitted.parts.size))
+                val verdict = (scanServer?.let { Scanner(key, it) } ?: Scanner(key)).check(sums)
                 if (verdict.flagged > 0) {
                     val title = if (verdict.flagged > 2) "Malware found" else "This might be malware"
                     val detail = "${verdict.flagged} of ${verdict.scanners} scanners flagged it. Nothing was sent to your TV."

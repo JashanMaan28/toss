@@ -159,11 +159,17 @@ class TvTest {
             // A clean base says nothing about the parts that come with it.
             flagged = 0
             val parts = java.util.zip.ZipFile(File(asset("bundle.xapk").path!!)).use { zip ->
-                zip.entries().asSequence().filter { it.name.endsWith(".apk") }.associate { entry ->
+                zip.entries().asSequence().filter { !it.isDirectory }.associate { entry ->
                     entry.name to Scanner.fingerprint(File(app.cacheDir, "part.apk").apply { zip.getInputStream(entry).use { from -> outputStream().use(from::copyTo) } })
                 }
             }
-            known += parts.filterKeys { !it.startsWith("config") }.values
+            // A bad part counts even if nobody has seen the base.
+            known += parts.filterKeys { it.startsWith("config") }.values
+            assertEquals("Nobody has checked this app", install("bundle.xapk").problem?.title)
+            flagged = 12
+            assertEquals("Malware found", install("bundle.xapk").problem?.title)
+            flagged = 0
+            known += parts.filterKeys { it.endsWith(".apk") }.values
             assertEquals("Part of this app is unchecked", install("bundle.xapk").problem?.title)
             known += parts.values
             assertEquals(Install.Stage.Clean, install("bundle.xapk").stage)

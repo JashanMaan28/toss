@@ -20,16 +20,25 @@ data class Verdict(val flagged: Int, val scanners: Int)
 
 /** Looks apps up on VirusTotal. Sends only a fingerprint of the app, never the app itself. */
 class Scanner(private val key: String, private val server: String = "https://www.virustotal.com", private val pause: Long = 16_000) {
-    /** Checks every part that can hold code, the base first. The app is only as clean as its worst part. */
+    /** Checks everything that would be installed, the base first. One bad part is enough, whatever happens with the others. */
     suspend fun check(fingerprints: List<String>): Verdict {
         val seen = mutableListOf<Verdict>()
+        val missed = mutableListOf<ScanException.Reason>()
+        var isBaseUnknown = false
         for ((i, sum) in fingerprints.withIndex()) {
             try { seen += lookPatiently(sum) }
-            catch (error: ScanException) { if (error.reason != ScanException.Reason.Unknown || i == 0) throw error }
+            catch (error: ScanException) {
+                missed += error.reason
+                if (i == 0) isBaseUnknown = error.reason == ScanException.Reason.Unknown
+                // The rest would fail the same way.
+                if (error.reason != ScanException.Reason.Unknown) break
+            }
         }
-        val worst = seen.maxBy { it.flagged }
-        if (worst.flagged == 0 && seen.size < fingerprints.size) throw ScanException(ScanException.Reason.PartlyUnknown)
-        return worst
+        seen.maxByOrNull { it.flagged }?.takeIf { it.flagged > 0 }?.let { return it }
+        missed.firstOrNull { it != ScanException.Reason.Unknown }?.let { throw ScanException(it) }
+        if (isBaseUnknown) throw ScanException(ScanException.Reason.Unknown)
+        if (missed.isNotEmpty()) throw ScanException(ScanException.Reason.PartlyUnknown)
+        return seen.first()
     }
 
     /** Free keys allow four lookups a minute, and some apps have more parts than that. */
