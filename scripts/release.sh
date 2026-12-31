@@ -35,7 +35,7 @@ gh run download $run --name windows --dir $out
 scripts/build.sh
 scripts/android.sh
 cp dist/Toss.dmg dist/Toss.apk $out/
-ditto -c -k --keepParent dist/Toss.app $out/Toss-mac.zip
+ditto -c -k --norsrc --noextattr --keepParent dist/Toss.app $out/Toss-mac.zip
 scripts/sign.sh $out $version
 
 print -r -- "$notes" > $out/notes.md
