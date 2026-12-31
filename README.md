@@ -17,7 +17,9 @@ Drop an app. It's on your TV.
 
 </div>
 
-Toss installs Android apps on Fire TV, Google TV and Android TV from a Mac, a Windows PC or an Android phone. There's nothing to install on the TV.
+Toss installs Android apps on your Android TV from a Mac, a Windows PC or an Android phone. There's nothing to install on the TV.
+
+It works with TVs, boxes and sticks that run Android TV, Google TV or Fire OS.
 
 ## Download
 
@@ -55,7 +57,7 @@ Choose **Not working?** in the app, or **Help** in settings. Toss finds the brok
 
 - **Your TV isn't listed.** Use the same Wi-Fi, turn off any VPN, or enter the TV's IP address.
 - **Your TV never asks for approval.** Restart it, then try again.
-- **Your Fire TV runs Vega OS.** It can't run Android apps.
+- **Your TV runs something else,** such as Vega OS on newer Fire TV Sticks. It can't run Android apps.
 - **Your TV only offers wireless debugging with a code.** Use the Mac app.
 
 Still stuck? [Report a problem](https://github.com/JashanMaan28/toss/issues/new?template=bug.yml).
