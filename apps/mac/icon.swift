@@ -1,4 +1,4 @@
-// Draws the app icon: swift scripts/icon.swift out.iconset
+// Draws the app icon: swift apps/mac/icon.swift out.iconset
 import AppKit
 
 let folder = URL(filePath: CommandLine.arguments[1])

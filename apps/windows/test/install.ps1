@@ -16,8 +16,8 @@ function Test-Opens($file) {
     Start-Sleep 3
 }
 
-Start-Process ../dist/windows/Toss-Setup.exe -ArgumentList /S -Wait
+Start-Process ../../dist/windows/Toss-Setup.exe -ArgumentList /S -Wait
 $installed = (Get-Item "$folder\Toss.exe").VersionInfo.ProductVersion
 if (-not $installed.StartsWith($version)) { throw "Installed $installed, not $version" }
 Test-Opens "$folder\Toss.exe"
-Test-Opens (Resolve-Path ../dist/windows/Toss-Portable.exe)
+Test-Opens (Resolve-Path ../../dist/windows/Toss-Portable.exe)

@@ -8,7 +8,7 @@ plugins {
 // Made by scripts/android.sh and kept out of git. Updates only install over apps signed with the same key.
 val signing = Properties().apply { rootProject.file("signing.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 
-val version = rootProject.file("../VERSION").readText().trim()
+val version = rootProject.file("../../VERSION").readText().trim()
 
 android {
     namespace = "local.toss"

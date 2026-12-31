@@ -9,7 +9,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JashanMaan28/toss.git",
-    "directory": "windows"
+    "directory": "apps/windows"
   },
   "private": true,
   "type": "module",
@@ -22,7 +22,7 @@
   "build": {
     "appId": "local.toss.windows",
     "directories": {
-      "output": "../dist/windows",
+      "output": "../../dist/windows",
       "buildResources": "build"
     },
     "files": [

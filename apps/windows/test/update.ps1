@@ -25,9 +25,9 @@ function Test-Updates($file, $staged) {
     Write-Host "$file updated to $version"
 }
 
-Start-Process ../dist/windows/Toss-Setup.exe -ArgumentList /S -Wait
+Start-Process ../../dist/windows/Toss-Setup.exe -ArgumentList /S -Wait
 Test-Updates "$env:LOCALAPPDATA\Programs\Toss\Toss.exe" "$latest-Toss-Setup.exe"
 Start-Sleep 5
 $portable = "$env:RUNNER_TEMP\Toss-Portable.exe"
-Copy-Item ../dist/windows/Toss-Portable.exe $portable
+Copy-Item ../../dist/windows/Toss-Portable.exe $portable
 Test-Updates $portable "$latest-Toss-Portable.exe"

@@ -81,6 +81,6 @@ No accounts, ads or tracking. Toss talks to your TV, and to GitHub for updates. 
 
 ## License
 
-[MIT](LICENSE). The Windows and Android apps include [Mona Sans](https://github.com/github/mona-sans) under the [SIL Open Font License](windows/ui/MonaSans-OFL.txt).
+[MIT](LICENSE). The Windows and Android apps include [Mona Sans](https://github.com/github/mona-sans) under the [SIL Open Font License](apps/windows/ui/MonaSans-OFL.txt).
 
 Toss isn't affiliated with Amazon or Google. Fire TV is a trademark of Amazon. Android TV and Google TV are trademarks of Google.

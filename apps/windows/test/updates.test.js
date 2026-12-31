@@ -147,6 +147,6 @@ test('help points at the first thing that’s wrong', () => {
 })
 
 test('every app has the same version', () => {
-  const version = fs.readFileSync(new URL('../../VERSION', import.meta.url), 'utf8').trim()
+  const version = fs.readFileSync(new URL('../../../VERSION', import.meta.url), 'utf8').trim()
   assert.equal(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version, version)
 })

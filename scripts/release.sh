@@ -8,7 +8,7 @@ fail() { print -u2 "$1"; exit 1 }
 
 [[ $version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || fail "Versions look like 1.2.0."
 [[ -f keys/update.pem ]] || fail "keys/update.pem is missing. Without it, the apps won't trust the update."
-[[ -f android/signing.properties ]] || fail "android/signing.properties is missing. Without it, the Android app can't update."
+[[ -f apps/android/signing.properties ]] || fail "apps/android/signing.properties is missing. Without it, the Android app can't update."
 [[ $(git branch --show-current) == main ]] || fail "Switch to main first."
 [[ -z $(git status --porcelain) ]] || fail "Commit your changes first."
 notes=$(awk -v start="## [$version]" 'index($0, start) == 1 { on = 1; next } /^## |^\[[^]]+\]: / { on = 0 } on' CHANGELOG.md)
@@ -16,7 +16,7 @@ notes=$(awk -v start="## [$version]" 'index($0, start) == 1 { on = 1; next } /^#
 ! gh release view "v$version" >/dev/null 2>&1 || fail "$version is already out."
 
 print $version > VERSION
-(cd windows && npm version $version --no-git-tag-version --allow-same-version >/dev/null)
+(cd apps/windows && npm version $version --no-git-tag-version --allow-same-version >/dev/null)
 [[ -z $(git status --porcelain) ]] || git commit -qam "Release $version"
 git push -q origin main
 commit=$(git rev-parse HEAD)
@@ -32,7 +32,7 @@ out=dist/release/$version
 [[ ! -e $out ]] || fail "$out is left over from an earlier try. Move it away first."
 mkdir -p $out
 gh run download $run --name windows --dir $out
-scripts/build.sh
+scripts/mac.sh
 scripts/android.sh
 cp dist/Toss.dmg dist/Toss.apk $out/
 ditto -c -k --norsrc --noextattr --keepParent dist/Toss.app $out/Toss-mac.zip
