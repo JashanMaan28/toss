@@ -28,6 +28,7 @@ fun problem(error: Throwable, name: String, tv: TvDetails): Problem {
         is PackageException -> when (error.reason) {
             PackageException.Reason.WrongChip -> Problem("Wrong version for this TV", "This app is for ${error.abis.sorted().joinToString(" or ")}. Your TV needs $chip.")
             PackageException.Reason.TooOld -> Problem("Your TV is too old for it", "$name needs Android ${androidVersion(error.minSdk)}. Your TV has ${androidVersion(tv.sdk)}.")
+            PackageException.Reason.NoSpace -> Problem("Not enough space", "Free up space on this phone, then try again.", Problem.Fix.Retry)
             PackageException.Reason.Unreadable -> Problem("Can’t read this file", "Use an APK, XAPK, APKS or APKM.")
         }
         is ScanException -> when (error.reason) {

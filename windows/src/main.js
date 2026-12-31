@@ -24,6 +24,7 @@ const actions = {
   },
   select: id => model.select(id),
   addAddress: text => model.add(text),
+  confirmMove: address => model.confirmMove(address),
   forget: () => model.forget(),
   cancel: () => model.cancel(),
   dismiss: () => model.dismiss(),

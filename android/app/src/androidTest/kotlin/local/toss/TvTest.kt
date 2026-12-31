@@ -73,6 +73,39 @@ class TvTest {
         removeSample()
     }
 
+    @Test fun asksWhenTheTvMoved() {
+        val store = app.getSharedPreferences("toss", android.content.Context.MODE_PRIVATE)
+        store.edit().putString("home:$address", "192.0.2.10").commit()
+        // Lets go of the TV and comes back to it.
+        main { model.select(TvPlace("elsewhere", "elsewhere", "192.0.2.1")); model.select(parseAddress(address!!)!!) }
+        waitFor("the question") { model.link == Link.Moved && model.moved == address }
+        Thread.sleep(2500)
+        assertEquals("nothing happens without a yes", Link.Moved, model.link)
+        main { model.confirmMove("192.0.2.10") }
+        assertEquals(Link.Moved, model.link)
+        main { model.confirmMove(address) }
+        waitFor("reconnecting") { model.link == Link.Ready && model.apps != null }
+        assertEquals(address, store.getString("home:$address", null))
+        store.edit().remove("home:elsewhere").commit()
+    }
+
+    @Test fun refusesBundlesThatUnpackToMoreThanTheySay() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("base.apk"))
+            repeat(64) { zip.write(ByteArray(1 shl 20)) }
+        }
+        val data = bytes.toByteArray()
+        val index = data.indices.last { data[it] == 'P'.code.toByte() && data[it + 1] == 'K'.code.toByte() && data[it + 2].toInt() == 1 }
+        for (claim in listOf(1, 0x7ffffff0)) {
+            java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(index + 24, claim)
+            val file = File(app.cacheDir, "bomb.xapk").apply { writeBytes(data) }
+            val error = runCatching { runBlocking { openFile(app, Uri.fromFile(file)) } }.exceptionOrNull()
+            assertTrue("$error", error is PackageException)
+            assertTrue(app.cacheDir.listFiles()!!.none { it.name.startsWith("open-") })
+        }
+    }
+
     @Test fun installsUpdatesAndReplaces() {
         val first = install("v2.apk")
         assertEquals(Install.Stage.Done, first.stage)

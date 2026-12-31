@@ -128,6 +128,14 @@ struct ScreenView: View {
             waiting("Connecting", "\(model.tvName)")
         case .asleep:
             waiting("Turn on your TV", "\(model.tvName) isn’t answering. If it’s on, check debugging is too.", canHelp: true)
+        case .moved(let address):
+            VStack(alignment: .leading, spacing: 16 * scale) {
+                headline("Did your TV move?", "\(model.tvName) is now at \(address). Check that address in your TV’s network settings.")
+                HStack(spacing: 14 * scale) {
+                    Button("Connect") { model.confirmMove(to: address) }.buttonStyle(ScreenButtonStyle(isPrimary: true, scale: scale))
+                    helpButton
+                }
+            }
         case .setup:
             SetupView(scale: scale)
         case .approve:

@@ -75,6 +75,8 @@ test('never calls an unfinished scan clean', () => {
   assert.throws(() => verdict(1, 'a: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n'), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(1, 'a: Heuristics.Encrypted.Zip FOUND\n'), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(2, 'ERROR: no database'), { code: 'SCAN_FAILED' })
+  assert.deepEqual(verdict(0, 'a: OK\r\nb: Empty file\r\n', ['a', 'b']), { threat: null })
+  assert.throws(() => verdict(0, 'a: OK\n', ['a', 'b']), { code: 'SCAN_FAILED' }, 'a file that went missing')
 })
 
 test('adds up download progress across files', () => {

@@ -10,6 +10,20 @@ import android.os.Looper
 
 data class TvPlace(val id: String, val name: String, val host: String, val port: Int = 5555, val kind: Kind = Kind.Unknown) {
     enum class Kind { Fire, Android, Unknown }
+    val address get() = if (port == 5555) host else "$host:$port"
+}
+
+/**
+ * Any device can use any name. Ones with the same name stay apart, and the one at the address the person chose keeps it.
+ * `home` says where a TV was when it was chosen.
+ */
+fun arrange(tvs: List<TvPlace>, home: (String) -> String?): List<TvPlace> {
+    val taken = mutableSetOf<String>()
+    return tvs.sortedBy { home(it.id) != it.address }.map { tv ->
+        val other = "${tv.id} (${tv.address})"
+        if (home(tv.id) != tv.address && (tv.id in taken || home(other) != null)) tv.copy(id = other, name = "${tv.name} (${tv.address})")
+        else tv.also { taken += it.id }
+    }
 }
 
 /** Accepts "192.168.1.20" or "192.168.1.20:5555". */
@@ -65,7 +79,8 @@ class Discovery(context: Context, private val onChange: (List<TvPlace>) -> Unit)
         val host = address?.hostAddress ?: return
         val isFire = "amzn" in service.serviceType
         // Fire TVs change their service name on restart, so they're remembered by the title they show.
-        val name = if (isFire) service.attributes["n"]?.decodeToString() ?: "Fire TV" else service.serviceName
+        val name = (if (isFire) service.attributes["n"]?.decodeToString() ?: "Fire TV" else service.serviceName).take(80)
+        if (host !in found && found.size >= 64) return
         if (!isFire && found[host]?.kind == TvPlace.Kind.Fire) return
         found[host] = TvPlace(name, name, host, kind = if (isFire) TvPlace.Kind.Fire else TvPlace.Kind.Android)
         onChange(found.values.toList())

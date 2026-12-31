@@ -1,7 +1,17 @@
-import { ScanError } from './scanner.js'
+import { createHash } from 'node:crypto'
+import { ScanError, hash } from './scanner.js'
+import { ZipArchive } from './zip.js'
 
 const DAY = 86_400_000
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Everything that would go to the TV, in one short text. It changes if anything in there does. */
+export async function fingerprint({ parts, dataFiles }) {
+  const lines = []
+  for (const { source } of parts) lines.push(await hash(source.file))
+  for (const { name, source } of dataFiles) lines.push(`${await hash(source.file)} ${name}`)
+  return createHash('sha256').update(lines.join('\n')).digest('hex')
+}
 
 /** The malware scanner's switch, setup and results. Nothing is downloaded until it's turned on. */
 export class Protection {
@@ -56,7 +66,7 @@ export class Protection {
   }
 
   /** Waits for setup if it's still running. Throws unless the file was really scanned. */
-  async check(file, sum, signal) {
+  async check({ parts, dataFiles }, sum, signal) {
     if (this.state === 'failed') this.setUp()
     this.refresh()
     while (this.isOn && this.state !== 'ready') {
@@ -66,8 +76,10 @@ export class Protection {
     }
     if (!this.isOn) throw new ScanError('ABORTED')
     if (this.cleared.has(sum)) return { threat: null }
-    const result = await this.scanner.scan(file, signal)
-    if (!result.threat) this.cleared.add(sum)
+    const result = await this.scanner.scan([...parts, ...dataFiles].map(({ source }) => source.file), signal)
+    if (result.threat) return result
+    for (const { source } of parts) if (!await (await ZipArchive.open(source)).isConsistent()) throw new ScanError('INCOMPLETE')
+    this.cleared.add(sum)
     return result
   }
 }

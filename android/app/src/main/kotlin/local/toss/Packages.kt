@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -33,7 +35,7 @@ import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 
 class PackageException(val reason: Reason, val minSdk: Int = 0, val abis: Set<String> = emptySet()) : Exception(reason.name) {
-    enum class Reason { Unreadable, TooOld, WrongChip }
+    enum class Reason { Unreadable, TooOld, WrongChip, NoSpace }
 }
 
 private fun unreadable(): Nothing = throw PackageException(PackageException.Reason.Unreadable)
@@ -76,12 +78,30 @@ suspend fun openInstalled(context: Context, id: String): OpenPackage = runInterr
     OpenPackage(info.copy(abis = info.abis + splits.flatMap(::abisOf)), (listOf(base) + splits).map { Part(it) })
 }
 
+private const val SPARE = 256L shl 20
+
+/** Copies up to `limit` bytes. A few packed bytes can unpack to any amount, and another app can send without end. */
+fun InputStream.copyTo(out: OutputStream, limit: Long, tooMuch: () -> Nothing): Long {
+    val buffer = ByteArray(1 shl 18)
+    var total = 0L
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return total
+        total += count
+        if (total > limit) tooMuch()
+        if (Thread.interrupted()) throw InterruptedException()
+        out.write(buffer, 0, count)
+    }
+}
+
+private fun noSpace(): Nothing = throw PackageException(PackageException.Reason.NoSpace)
+
 /** A shared or chosen file: one APK, or a bundle of split APKs with optional data files. */
 suspend fun openFile(context: Context, uri: Uri): OpenPackage = runInterruptible(Dispatchers.IO) {
     val scratch = File(context.cacheDir, "open-${System.nanoTime()}").apply { mkdirs() }
     try {
         val file = File(scratch, "app.apk")
-        context.contentResolver.openInputStream(uri)?.use { from -> file.outputStream().use { from.copyTo(it, 1 shl 18); if (Thread.interrupted()) throw InterruptedException() } } ?: unreadable()
+        context.contentResolver.openInputStream(uri)?.use { from -> file.outputStream().use { from.copyTo(it, scratch.usableSpace - SPARE, ::noSpace) } } ?: unreadable()
         openFile(context, file, scratch)
     } catch (error: Throwable) {
         scratch.deleteRecursively()
@@ -98,7 +118,14 @@ private fun openFile(context: Context, file: File, scratch: File): OpenPackage =
     val apks = names.filter { it.endsWith(".apk") }.sorted().let { all ->
         if ("universal.apk" in all) listOf("universal.apk") else all.filter { it.startsWith("splits/") }.ifEmpty { all }
     }
-    fun unpack(name: String, to: File) = to.also { zip.getInputStream(zip.getEntry(name)).use { from -> it.outputStream().use { out -> from.copyTo(out, 1 shl 18) } } }
+    val dataNames = names.filter { it.endsWith(".obb") && Regex("[A-Za-z0-9_.-]+").matches(it.substringAfterLast('/')) }
+    if (apks.size > 1000) unreadable()
+    if ((apks + dataNames).sumOf { zip.getEntry(it).size } > scratch.usableSpace - SPARE) noSpace()
+    fun unpack(name: String, to: File) = to.also {
+        val entry = zip.getEntry(name)
+        val size = zip.getInputStream(entry).use { from -> it.outputStream().use { out -> from.copyTo(out, entry.size, ::unreadable) } }
+        if (size != entry.size) unreadable()
+    }
     var base: AppInfo? = null
     val parts = mutableListOf<Part>()
     apks.forEachIndexed { index, name ->
@@ -111,7 +138,7 @@ private fun openFile(context: Context, file: File, scratch: File): OpenPackage =
         }
     }
     val info = base ?: unreadable()
-    val data = names.filter { it.endsWith(".obb") && Regex("[A-Za-z0-9_.-]+").matches(it.substringAfterLast('/')) }
+    val data = dataNames
         .map { unpack(it, File(scratch, it.substringAfterLast('/'))) }
     OpenPackage(info.copy(abis = info.abis + parts.mapNotNull { it.abi }), parts, data, scratch)
 }
@@ -171,25 +198,38 @@ private fun readInfo(context: Context, file: File, abis: Set<String>, need: (Str
 
 private fun draw(resources: Resources, id: Int, need: (String) -> Unit): Drawable? {
     if (id == 0) return null
-    return runCatching { gather(resources, id, need, mutableSetOf()); resources.getDrawable(id, null) }.getOrNull()
+    return runCatching { if (gather(resources, id, need, mutableMapOf()) > 50_000) null else resources.getDrawable(id, null) }.getOrNull()
 }
 
-/** Finds every file a drawable is made of. */
-private fun gather(resources: Resources, id: Int, need: (String) -> Unit, seen: MutableSet<Int>) {
-    if (id ushr 24 != 0x7f || !seen.add(id) || seen.size > 200) return
+private const val ENDLESS = 1_000_000L
+
+/**
+ * Finds every file a drawable is made of, and says how many pieces drawing it takes. Android draws a piece again every
+ * time it's mentioned, so a few small files that mention each other could keep it busy forever.
+ */
+private fun gather(resources: Resources, id: Int, need: (String) -> Unit, seen: MutableMap<Int, Long>): Long {
+    if (id ushr 24 != 0x7f) return 0
+    seen[id]?.let { return it }
+    if (seen.size > 2000) return ENDLESS
+    // Still being counted, so meeting it again means it contains itself.
+    seen[id] = ENDLESS
+    var pieces = 1L
+    val done = { min(pieces, ENDLESS).also { seen[id] = it } }
     val value = TypedValue()
-    runCatching { resources.getValue(id, value, true) }.onFailure { return }
-    val path = value.string?.toString() ?: return
-    if (value.type != TypedValue.TYPE_STRING || value.assetCookie == 0 || '/' !in path) return
+    runCatching { resources.getValue(id, value, true) }.onFailure { return done() }
+    val path = value.string?.toString() ?: return done()
+    if (value.type != TypedValue.TYPE_STRING || value.assetCookie == 0 || '/' !in path) return done()
     need(path)
-    if (!path.endsWith(".xml")) return
+    if (!path.endsWith(".xml")) return done()
     val xml: XmlResourceParser = resources.assets.openXmlResourceParser(value.assetCookie, path)
     xml.use {
         while (it.next() != XmlPullParser.END_DOCUMENT) {
             if (it.eventType != XmlPullParser.START_TAG) continue
-            for (i in 0 until it.attributeCount) gather(resources, it.getAttributeResourceValue(i, 0), need, seen)
+            pieces++
+            for (i in 0 until it.attributeCount) pieces = min(ENDLESS, pieces + gather(resources, it.getAttributeResourceValue(i, 0), need, seen))
         }
     }
+    return done()
 }
 
 fun artwork(drawable: Drawable, isBanner: Boolean): Art {

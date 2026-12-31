@@ -42,7 +42,7 @@ export class TV {
         if (offset < 0 || count < 0 || offset + count > size) throw new Error('DAMAGED')
         if (!count) return Buffer.alloc(0)
         const first = Math.floor(offset / 4096), last = Math.floor((offset + count - 1) / 4096), start = offset - first * 4096
-        const data = await this.adb.output(`dd if=${file} bs=4096 skip=${first} count=${last - first + 1} 2>/dev/null`)
+        const data = await this.adb.output(`dd if=${file} bs=4096 skip=${first} count=${last - first + 1} 2>/dev/null`, undefined, undefined, (last - first + 2) * 8192)
         if (data.length < start + count) throw new Error('DAMAGED')
         return data.subarray(start, start + count)
       },

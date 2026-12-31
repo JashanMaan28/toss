@@ -27,6 +27,8 @@ struct StringPool {
     let count: Int
     private let base: Int
     private let isUTF8: Bool
+    /// Files can point at the same long text again and again.
+    private let budget = Budget(64 << 20)
 
     init(_ bytes: Bytes, at start: Int) {
         self.bytes = bytes
@@ -43,11 +45,12 @@ struct StringPool {
             p += bytes.u8(p) & 0x80 != 0 ? 2 : 1
             var length = bytes.u8(p)
             if length & 0x80 != 0 { length = (length & 0x7f) << 8 | bytes.u8(p + 1); p += 1 }
+            guard budget.take(length) else { return nil }
             return String(decoding: bytes.slice(p + 1, length), as: UTF8.self)
         }
         var length = bytes.u16(p)
         if length & 0x8000 != 0 { length = (length & 0x7fff) << 16 | bytes.u16(p + 2); p += 2 }
-        guard length < bytes.count else { return nil }
+        guard length < bytes.count, budget.take(length * 2) else { return nil }
         return String(decoding: (0..<length).map { UInt16(bytes.u16(p + 2 + $0 * 2)) }, as: UTF16.self)
     }
 }
@@ -98,7 +101,7 @@ enum BinaryXML {
                 var attributes: [String: ResourceValue] = [:]
                 for i in 0..<bytes.u16(body + 12) {
                     let a = first + i * stride
-                    guard a + 20 <= bytes.count else { break }
+                    guard a + 20 <= min(bytes.count, p + size) else { break }
                     let nameIndex = bytes.u32(a + 4)
                     let known = nameIndex < ids.count ? knownAttributes[ids[nameIndex]] : nil
                     guard let name = known ?? strings?[nameIndex] else { continue }
@@ -131,6 +134,7 @@ struct ResourceTable {
     private let bytes: Bytes
     private var strings: StringPool?
     private var chunks: [TypeKey: [Int]] = [:]
+    private let budget = Budget(20_000_000)
 
     init(_ data: Data) {
         bytes = Bytes(data)
@@ -158,7 +162,7 @@ struct ResourceTable {
     func candidates(_ id: Int) -> [Candidate] {
         let index = id & 0xffff
         return (chunks[TypeKey(package: id >> 24 & 0xff, type: id >> 16 & 0xff)] ?? []).compactMap { chunk in
-            guard let entry = entryOffset(chunk, index) else { return nil }
+            guard budget.take(), let entry = entryOffset(chunk, index) else { return nil }
             let flags = bytes.u16(entry + 2)
             let value: ResourceValue
             if flags & 0x8 != 0 {
@@ -184,6 +188,7 @@ struct ResourceTable {
         let flags = bytes.u8(chunk + 9), count = bytes.u32(chunk + 12)
         let table = chunk + bytes.u16(chunk + 2), entries = chunk + bytes.u32(chunk + 16)
         if flags & 0x1 != 0 {
+            guard budget.take(min(count, 0xffff)) else { return nil }
             for i in 0..<min(count, 0xffff) where bytes.u16(table + i * 4) == index {
                 return entries + bytes.u16(table + i * 4 + 2) * 4
             }
@@ -198,16 +203,21 @@ struct ResourceTable {
         return offset == 0xffff_ffff ? nil : entries + offset
     }
 
-    /// Follows references until it reaches plain values.
-    func resolve(_ value: ResourceValue?, depth: Int = 0) -> [Candidate] {
+    /// Follows references until it reaches plain values. Each one only once, or they could go in circles.
+    func resolve(_ value: ResourceValue?) -> [Candidate] {
+        var seen: Set<Int> = []
+        return resolve(value, &seen)
+    }
+
+    private func resolve(_ value: ResourceValue?, _ seen: inout Set<Int>) -> [Candidate] {
         guard let value else { return [] }
         guard let id = value.reference else { return [Candidate(value: value, density: 0, language: "")] }
-        guard depth < 8 else { return [] }
-        return candidates(id).flatMap { candidate in
-            candidate.value.reference == nil
-                ? [candidate]
-                : resolve(candidate.value, depth: depth + 1)
+        guard seen.count < 64, seen.insert(id).inserted else { return [] }
+        var found: [Candidate] = []
+        for candidate in candidates(id) {
+            if candidate.value.reference == nil { found.append(candidate) } else { found += resolve(candidate.value, &seen) }
         }
+        return found
     }
 
     func string(_ value: ResourceValue?) -> String? {

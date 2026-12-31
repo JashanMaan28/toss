@@ -44,24 +44,42 @@ public struct UpdateFeed: Sendable {
               let signature = try? P256.Signing.ECDSASignature(derRepresentation: signature),
               signer.isValidSignature(signature, for: list),
               let release = try? JSONDecoder().decode(Release.self, from: list),
-              Release.numbers(release.version) != nil, release.mac.file.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.-]*/) != nil
+              Release.numbers(release.version) != nil, release.mac.size > 0, release.mac.file.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.-]*/) != nil
         else { throw UpdateError.untrusted }
         return release
     }
 
     @concurrent
     public func download(_ release: Release, to file: URL) async throws {
-        let (temporary, response) = try await Self.session.download(from: base.appending(path: "download/v\(release.version)/\(release.mac.file)"))
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.unreachable }
-        guard try MalwareScanner.hash(of: temporary) == release.mac.sha256 else { throw UpdateError.untrusted }
-        try FileManager.default.moveItem(at: temporary, to: file)
+        let files = FileManager.default, part = file.appendingPathExtension("part")
+        defer { try? files.removeItem(at: part) }
+        files.createFile(atPath: part.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: part)
+        defer { try? handle.close() }
+        try await receive("download/v\(release.version)/\(release.mac.file)", limit: release.mac.size) { try handle.write(contentsOf: $0) }
+        guard try MalwareScanner.hash(of: part) == release.mac.sha256 else { throw UpdateError.untrusted }
+        try files.moveItem(at: part, to: file)
     }
 
+    @concurrent
     private func fetch(_ path: String) async throws -> Data {
-        let (data, response) = try await Self.session.data(from: base.appending(path: path))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.unreachable }
+        var data = Data()
+        try await receive(path, limit: 64 << 10) { data += $0 }
         return data
+    }
+
+    /// Reads a response in pieces and gives up if it's longer than it should be.
+    private func receive(_ path: String, limit: Int, _ use: (Data) throws -> Void) async throws {
+        let (bytes, response) = try await Self.session.bytes(from: base.appending(path: path))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.unreachable }
+        var chunk = Data(capacity: 1 << 16), total = 0
+        for try await byte in bytes {
+            total += 1
+            guard total <= limit else { throw UpdateError.untrusted }
+            chunk.append(byte)
+            if chunk.count == 1 << 16 { try use(chunk); chunk.removeAll(keepingCapacity: true) }
+        }
+        try use(chunk)
     }
 
     private static let session: URLSession = {

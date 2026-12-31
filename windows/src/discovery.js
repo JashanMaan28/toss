@@ -145,10 +145,11 @@ export class Discovery {
 
   add(tv) {
     const known = this.found.get(tv.host)
+    if (!known && this.found.size >= 64) return
     const isNew = !known || known.name !== tv.name || known.kind !== tv.kind
     // Fire TVs can announce both services; the Fire one has the better name.
     if (known?.kind === 'fire' && tv.kind !== 'fire') return void (known.seen = Date.now())
-    this.found.set(tv.host, { ...tv, seen: Date.now() })
+    this.found.set(tv.host, { ...tv, id: tv.id.slice(0, 80), name: tv.name.slice(0, 80), seen: Date.now() })
     if (isNew) this.onChange()
   }
 }

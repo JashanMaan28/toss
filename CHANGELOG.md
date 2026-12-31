@@ -15,8 +15,16 @@ First public release. Version 1.0 can't update itself, so install this one by ha
 - A help page that finds which step between you and your TV is broken, and says how to fix it.
 - The Mac app downloads ADB from Google if you don't have it.
 
+### Fixed
+
+- Malware scanning finishes setting up on Windows.
+- A TV you added by its address stays selected when Toss finds its name.
+
 ### Security
 
+- The scan covers exactly the files that go to your TV. An app that hides parts of itself from the scan no longer counts as clean.
+- Toss asks before it connects when your TV shows up at another address.
+- Broken or hostile apps, TVs and updates can no longer fill the disk, use up memory or keep Toss waiting forever.
 - An app that changes after you approved its scan is scanned again before it installs.
 - Parts of an app that can't be scanned, because they claim to be encrypted, no longer count as clean.
 - On Android, every part of an app is looked up, including its data, not only the main one.

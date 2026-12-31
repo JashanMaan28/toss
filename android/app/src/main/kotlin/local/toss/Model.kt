@@ -35,7 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Link { Searching, Choose, Connecting, Asleep, Setup, Approve, Ready }
+enum class Link { Searching, Choose, Connecting, Asleep, Moved, Setup, Approve, Ready }
 enum class Look(val label: String) { System("System"), Light("Light"), Dark("Dark") }
 
 /** An app on this phone that can be tossed to the TV. */
@@ -112,6 +112,14 @@ class Model(private val app: Application) {
     var scanServer: String? = null
 
     val selected get() = tvs.firstOrNull { it.id == selectedId }
+    /** Where a TV was when it was chosen. */
+    private fun home(id: String) = store.getString("home:$id", null) ?: id.takeIf { manual.any { it.id == id } }
+    private fun setHome(place: TvPlace) = store.edit { putString("home:${place.id}", place.address) }
+    /**
+     * The new address, if the chosen TV shows up somewhere else. A name proves nothing: another device could borrow it
+     * and use this phone's approval to get into the real TV. So Toss stays away until the person says it's theirs.
+     */
+    var moved by mutableStateOf<String?>(null); private set
     val tvName get() = selected?.name ?: selectedId ?: "Your TV"
     /** Fire TV models all start with AFT. */
     val kind get() = if (details?.model?.startsWith("AFT") == true) TvPlace.Kind.Fire else selected?.kind ?: TvPlace.Kind.Unknown
@@ -188,6 +196,7 @@ class Model(private val app: Application) {
 
     private suspend fun tryConnecting() {
         val target = selected ?: return
+        if (home(target.id)?.let { it != target.address } == true) return
         val attempt = scope.launch {
             try {
                 val adb = AdbConnection.connect(target.host, target.port, withContext(Dispatchers.Default) { key }, "toss@phone") {
@@ -203,6 +212,7 @@ class Model(private val app: Application) {
                     trusted = trusted + target.id
                     store.edit { putStringSet("known", trusted) }
                 }
+                if (home(target.id) == null) setHome(target)
                 scope.launch {
                     adb.closed.await()
                     if (tv === candidate) { tv = null; refresh(); wake.value++ }
@@ -219,8 +229,11 @@ class Model(private val app: Application) {
     }
 
     private fun refresh() {
-        tvs = found + manual.filter { m -> found.none { it.host == m.host && it.port == m.port } }
         val id = selectedId
+        // Whoever was chosen by address stays known by it.
+        val named = found.map { place -> if (place.address == id && manual.any { it.id == id }) place.copy(id = place.address) else place }
+        tvs = arrange(named + manual.filter { m -> named.none { it.address == m.address } }, ::home)
+        moved = selected?.let { place -> place.address.takeIf { address -> home(place.id)?.let { it != address } == true } }
         link = when {
             tv != null -> Link.Ready
             isApproving -> Link.Approve
@@ -229,6 +242,7 @@ class Model(private val app: Application) {
                 val isAwaiting = id != null && SystemClock.elapsedRealtime() - startedLooking < 6000
                 if (id != null && id in trusted && !isAwaiting) Link.Asleep else if (tvs.isEmpty() || isAwaiting) Link.Searching else Link.Choose
             }
+            moved != null -> Link.Moved
             !hasTried -> Link.Connecting
             id in trusted -> Link.Asleep
             else -> Link.Setup
@@ -256,6 +270,17 @@ class Model(private val app: Application) {
         disconnect()
         selectedId = place.id
         store.edit { putString("tv", place.id) }
+        if (home(place.id) == null && place.id !in trusted) setHome(place)
+        refresh()
+        wake.value++
+    }
+
+    /** The person says the TV really is at this new address. */
+    fun confirmMove(address: String?) {
+        val place = selected ?: return
+        if (address == null || address != moved || address != place.address) return
+        hasTried = false
+        setHome(place)
         refresh()
         wake.value++
     }
@@ -276,7 +301,7 @@ class Model(private val app: Application) {
         selectedId = null
         trusted = trusted - id
         manual = manual.filter { it.id != id }
-        store.edit { remove("tv").putStringSet("known", trusted).putStringSet("addresses", manual.map { it.id }.toSet()) }
+        store.edit { remove("tv").remove("home:$id").putStringSet("known", trusted).putStringSet("addresses", manual.map { it.id }.toSet()) }
         refresh()
     }
 

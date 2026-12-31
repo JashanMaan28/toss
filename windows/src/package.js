@@ -40,12 +40,24 @@ export async function readInfo(source) {
   }
 }
 
-/** Opens a single APK, or a bundle of split APKs with optional data files. */
-export async function openPackage(file) {
+const LARGEST = 32 * 2 ** 30, SPARE = 2 ** 30
+
+/** Unpacking must never fill the disk, whatever a file claims to hold. */
+async function checkSpace(entries, folder) {
+  const { bavail, bsize } = await fs.statfs(folder)
+  const needed = entries.reduce((sum, entry) => sum + entry.size, 0)
+  if (needed > Math.min(LARGEST, bavail * bsize - SPARE)) throw new PackageError('NO_SPACE')
+}
+
+/**
+ * Opens a single APK, or a bundle of split APKs with optional data files.
+ * With a `folder`, everything that can be installed ends up in there as a file, so it can be scanned.
+ */
+export async function openPackage(file, { folder, signal } = {}) {
   const source = await FileSource.open(file)
   let archive
   try { archive = await ZipArchive.open(source) } catch { await source.close(); throw new PackageError('UNREADABLE') }
-  const scratch = path.join(os.tmpdir(), `toss-${randomUUID()}`)
+  const parent = folder ?? os.tmpdir(), scratch = path.join(parent, `toss-${randomUUID()}`), unpack = { asFile: !!folder, signal }
   const opened = [source]
   const close = async () => {
     await Promise.all(opened.map(s => s.close()))
@@ -59,10 +71,13 @@ export async function openPackage(file) {
     // bundletool output has both splits and prebuilt standalones. Only one set can be installed.
     if (names.includes('universal.apk')) names = ['universal.apk']
     else if (names.some(n => n.startsWith('splits/'))) names = names.filter(n => n.startsWith('splits/'))
+    const data = [...archive.entries.values()].filter(e => e.name.endsWith('.obb') && /^[A-Za-z0-9_.-]+$/.test(e.name.split('/').at(-1)))
+    if (names.length > 1000) throw new PackageError('UNREADABLE')
+    await checkSpace([...names.map(name => archive.entries.get(name)), ...data].filter(e => folder || !e.stored), parent)
 
     let info, parts = [], abis = new Set()
     for (const name of names) {
-      const part = await archive.nested(archive.entries.get(name), scratch)
+      const part = await archive.nested(archive.entries.get(name), scratch, unpack)
       opened.push(part)
       let read
       try { read = await readInfo(part) } catch (error) {
@@ -80,12 +95,10 @@ export async function openPackage(file) {
     if (!info) throw new PackageError('UNREADABLE')
     info.abis = [...new Set([...info.abis, ...abis])]
     const dataFiles = []
-    for (const [name, entry] of archive.entries) {
-      const base = name.split('/').at(-1)
-      if (!name.endsWith('.obb') || !/^[A-Za-z0-9_.-]+$/.test(base)) continue
-      const data = await archive.nested(entry, scratch)
-      opened.push(data)
-      dataFiles.push({ name: base, source: data })
+    for (const entry of data) {
+      const source = await archive.nested(entry, scratch, unpack)
+      opened.push(source)
+      dataFiles.push({ name: entry.name.split('/').at(-1), source })
     }
     return { info, parts, dataFiles, close }
   } catch (error) {

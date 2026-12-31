@@ -85,7 +85,8 @@ class AdbConnection private constructor(private val socket: Socket) {
 
     private class Message(val command: Int, val arg0: Int, val arg1: Int, val data: ByteArray)
 
-    private inner class Stream(val id: Int) {
+    /** `room` is how much the TV may answer. Anything longer isn't a TV answering a question. */
+    private inner class Stream(val id: Int, var room: Long) {
         @Volatile var remote = 0
         val acks = Channel<Unit>(Channel.UNLIMITED)
         val data = Channel<ByteArray>(Channel.UNLIMITED)
@@ -135,7 +136,8 @@ class AdbConnection private constructor(private val socket: Socket) {
     private suspend fun handshake(key: AdbKey, name: String, onApproval: suspend () -> Unit) {
         send(CNXN, VERSION, MAX_DATA, "host::features=cmd,shell_v2\u0000".toByteArray())
         var hasSigned = false
-        while (true) {
+        // A real TV needs three of these at most.
+        repeat(16) {
             val message = try { receive() } catch (error: IOException) {
                 fail(if (error is java.net.SocketTimeoutException && hasSigned) AdbException.Reason.NotApproved else AdbException.Reason.Disconnected)
             }
@@ -151,6 +153,7 @@ class AdbConnection private constructor(private val socket: Socket) {
                 }
             }
         }
+        fail(AdbException.Reason.Disconnected)
     }
 
     private suspend fun listen() {
@@ -161,6 +164,8 @@ class AdbConnection private constructor(private val socket: Socket) {
                 when (message.command) {
                     OKAY -> stream?.run { remote = message.arg0; acks.trySend(Unit) }
                     WRTE -> if (stream == null) send(CLSE, message.arg1, message.arg0) else {
+                        stream.room -= message.data.size + 64
+                        if (stream.room < 0) throw IOException("Too much")
                         stream.data.trySend(message.data)
                         send(OKAY, stream.id, message.arg0)
                     }
@@ -177,9 +182,9 @@ class AdbConnection private constructor(private val socket: Socket) {
         scope.cancel()
     }
 
-    private suspend fun <T> open(command: String, use: suspend (Stream) -> T): T {
+    private suspend fun <T> open(command: String, longest: Long = 8L shl 20, use: suspend (Stream) -> T): T {
         if (closed.isCompleted) fail(AdbException.Reason.Disconnected)
-        val stream = Stream(nextId.getAndIncrement())
+        val stream = Stream(nextId.getAndIncrement(), longest)
         streams[stream.id] = stream
         try {
             send(OPEN, stream.id, 0, "exec:$command\u0000".toByteArray())
@@ -192,7 +197,7 @@ class AdbConnection private constructor(private val socket: Socket) {
         }
     }
 
-    suspend fun output(command: String, timeout: Long = 20_000): ByteArray = open(command) { it.readAll(timeout) }
+    suspend fun output(command: String, timeout: Long = 20_000, longest: Long = 8L shl 20): ByteArray = open(command, longest) { it.readAll(timeout) }
 
     suspend fun run(command: String, timeout: Long = 20_000): String = output("$command 2>&1", timeout).decodeToString().trim()
 

@@ -131,6 +131,7 @@ private fun Waiting(model: Model, link: Link) {
         Link.Choose -> Words("Choose your TV")
         Link.Connecting -> Words("Connecting", if (next != null) "$next installs once you’re connected." else model.tvName, true)
         Link.Asleep -> Words("Turn on your TV", "${model.tvName} isn’t answering. If it’s on, check debugging is too.", true)
+        Link.Moved -> Words("Did your TV move?", "${model.tvName} is now at ${model.moved}. Check that address in your TV’s network settings.")
         Link.Approve -> Words("Check your TV", "Tick Always allow, then choose ${if (model.kind == TvPlace.Kind.Fire) "OK" else "Allow"}.", true)
         Link.Setup -> Words("Turn on debugging", if (next != null) "$next installs once you’re connected." else "Do this once, on your TV. Toss connects by itself after.", true)
         Link.Ready -> Words("Toss an app", "Flick one up, or tap it.")

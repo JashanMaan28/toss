@@ -12,19 +12,20 @@ import { Updates, isNewer, readList } from '../src/updates.js'
 const signer = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const key = signer.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
 const program = crypto.randomBytes(300_000), sha256 = crypto.createHash('sha256').update(program).digest('hex')
-const list = (version, sum = sha256, file = 'Toss-Setup.exe') => Buffer.from(JSON.stringify({ version, windows: { file, sha256: sum }, portable: { file: 'Toss-Portable.exe', sha256: sum } }))
+const list = (version, sum = sha256, file = 'Toss-Setup.exe') => Buffer.from(JSON.stringify({ version, windows: { file, size: program.length, sha256: sum }, portable: { file: 'Toss-Portable.exe', size: program.length, sha256: sum } }))
 const sign = (data, by = signer) => crypto.sign('sha256', data, by.privateKey)
 
 let server, base, folder, files
 before(async () => {
   server = http.createServer((request, response) => {
     const file = files[request.url]
+    if (typeof file === 'function') return file(request, response)
     response.writeHead(file ? 200 : 404).end(file)
   }).listen(0, '127.0.0.1')
   await new Promise(resolve => server.on('listening', resolve))
   base = `http://127.0.0.1:${server.address().port}`
 })
-after(() => server.close())
+after(() => { server.closeAllConnections(); server.close() })
 
 function publish(version, { sum, signature } = {}) {
   const data = list(version, sum)
@@ -88,6 +89,20 @@ test('nothing bad or old is ever installed', async () => {
   const { updates } = make()
   await updates.check()
   assert.equal(updates.state, 'failed')
+})
+
+test('a download that never ends is dropped', async () => {
+  const endless = (request, response) => { const more = () => { while (response.write(Buffer.alloc(1 << 16))); response.once('drain', more) }; more() }
+  const check = async where => {
+    publish('1.2.0')
+    files[where] = endless
+    const { updates } = make()
+    await updates.check()
+    assert.equal(updates.state, 'failed')
+    assert.deepEqual(fs.existsSync(updates.folder) ? fs.readdirSync(updates.folder) : [], [])
+  }
+  await check('/latest/download/update.json')
+  await check('/download/v1.2.0/Toss-Setup.exe')
 })
 
 test('knocking tells off, closed and open apart', async () => {

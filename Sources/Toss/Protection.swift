@@ -79,7 +79,7 @@ final class Protection {
     }
 
     /// Waits for setup if it's still running. Throws unless the file was really scanned.
-    func check(_ file: URL, hash: String) async throws -> MalwareScanner.Verdict {
+    func check(_ package: AppPackage, hash: String) async throws -> MalwareScanner.Verdict {
         if state == .failed { setUp() }
         refreshIfNeeded()
         while isOn, state != .ready {
@@ -88,7 +88,7 @@ final class Protection {
         }
         guard isOn else { throw CancellationError() }
         if cleared.contains(hash) { return .clean }
-        let verdict = try await scanner.scan(file)
+        let verdict = try await scanner.scan(package)
         if verdict == .clean { cleared.insert(hash) }
         return verdict
     }

@@ -8,6 +8,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -79,7 +80,7 @@ class CoreTest {
 
     @Test fun `only a signed list is read`() {
         val release = Release.read(list(), sign(list()), key)!!
-        assertEquals(listOf("1.2.0", "Toss.apk", "b".repeat(64)), listOf(release.version, release.file, release.sha256))
+        assertEquals(listOf("1.2.0", "Toss.apk", 9L, "b".repeat(64)), listOf(release.version, release.file, release.size, release.sha256))
         assertEquals(null, Release.read(list("9.9.9"), sign(list()), key))
         assertEquals(null, Release.read(list(), sign(list())))
         assertEquals(null, Release.read(list(), ByteArray(0), key))
@@ -90,6 +91,26 @@ class CoreTest {
     @Test fun `versions compare as numbers`() {
         assertTrue(Release.isNewer("1.10.0", "1.9.9") && Release.isNewer("2.0.0", "1.99.0"))
         for ((new, old) in listOf("1.1.0" to "1.1.0", "1.0.9" to "1.1.0", "1.2" to "1.1.0", "1.2.0" to "x")) assertTrue(!Release.isNewer(new, old))
+    }
+
+    @Test fun `another device can't take over a TV's name`() {
+        val real = TvPlace("Den", "Den", "192.0.2.10")
+        val other = TvPlace("Den", "Den", "192.0.2.66")
+        val homes = mapOf("Den" to "192.0.2.10")
+        for (order in listOf(listOf(real, other), listOf(other, real))) {
+            assertEquals(listOf("Den" to "192.0.2.10", "Den (192.0.2.66)" to "192.0.2.66"), arrange(order, homes::get).map { it.id to it.host })
+        }
+        assertEquals("it keeps the name, and Toss asks", listOf(other), arrange(listOf(other), homes::get))
+        assertEquals("a second TV with that name", "Den (192.0.2.66)", arrange(listOf(other), (homes + ("Den (192.0.2.66)" to "192.0.2.66"))::get).single().id)
+        assertEquals(listOf("Den", "Den (192.0.2.66)"), arrange(listOf(real, other)) { null }.map { it.id })
+    }
+
+    @Test fun `copies stop at the limit`() {
+        val out = java.io.ByteArrayOutputStream()
+        val endless = object : java.io.InputStream() { override fun read() = 1; override fun read(b: ByteArray, off: Int, len: Int) = len }
+        assertThrows(IllegalStateException::class.java) { endless.copyTo(out, 1_000_000) { error("too much") } }
+        assertTrue(out.size() <= 1_000_000)
+        assertEquals(3L, byteArrayOf(1, 2, 3).inputStream().copyTo(out, 3) { error("fits") })
     }
 
     @Test fun `help points at the first thing that's wrong`() {

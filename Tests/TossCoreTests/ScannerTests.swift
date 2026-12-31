@@ -47,9 +47,9 @@ private let environment = ProcessInfo.processInfo.environment
         try await scanner.install { _ in }
         #expect(scanner.isInstalled)
 
-        async let clean = scanner.scan(files.appending(path: "clean.apk"))
-        async let bad = scanner.scan(files.appending(path: "bad.apk"))
-        async let nested = scanner.scan(files.appending(path: "bad.xapk"))
+        async let clean = scanner.scan([files.appending(path: "clean.apk")])
+        async let bad = scanner.scan([files.appending(path: "clean.apk"), files.appending(path: "bad.apk")])
+        async let nested = scanner.scan([files.appending(path: "bad.xapk")])
         #expect(try await clean == .clean)
         #expect(try await bad == .infected("Eicar-Test-Signature"))
         #expect(try await nested == .infected("Eicar-Test-Signature"))
@@ -65,7 +65,7 @@ private let environment = ProcessInfo.processInfo.environment
             }
         }
         try data.write(to: locked)
-        await #expect(throws: ScanError.incomplete) { try await scanner.scan(locked) }
+        await #expect(throws: ScanError.incomplete) { try await scanner.scan([locked]) }
 
         scanner.remove()
         #expect(!FileManager.default.fileExists(atPath: scanner.folder.path))

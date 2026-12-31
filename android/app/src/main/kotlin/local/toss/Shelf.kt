@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-private enum class Panel { Settings, Help, Welcome, Setup, Choose, Search, Apps }
+private enum class Panel { Settings, Help, Welcome, Setup, Choose, Search, Moved, Apps }
 
 @Composable
 fun Shelf(model: Model, tosser: Tosser, isShowingSettings: Boolean, chooseFile: () -> Unit, askAddress: () -> Unit, closeSettings: () -> Unit, bottom: Dp) {
@@ -91,6 +91,7 @@ fun Shelf(model: Model, tosser: Tosser, isShowingSettings: Boolean, chooseFile: 
         model.link == Link.Setup -> Panel.Setup
         model.link == Link.Choose -> Panel.Choose
         model.link == Link.Searching -> Panel.Search
+        model.link == Link.Moved -> Panel.Moved
         // Anything tossed before the TV is ready waits for it.
         else -> Panel.Apps
     }
@@ -113,6 +114,14 @@ fun Shelf(model: Model, tosser: Tosser, isShowingSettings: Boolean, chooseFile: 
             Panel.Search -> Row(Modifier.padding(padding), Arrangement.spacedBy(8.dp)) {
                 Pill("Enter address", onClick = askAddress)
                 Pill("Not working?") { model.showHelp(true) }
+            }
+            Panel.Moved -> {
+                // The address that was on screen when this appeared, so the answer is about that one.
+                val address = model.moved
+                Row(Modifier.padding(padding), Arrangement.spacedBy(8.dp)) {
+                    Pill("Connect", Weight.Main) { model.confirmMove(address) }
+                    Pill("Not working?") { model.showHelp(true) }
+                }
             }
             Panel.Apps -> Column {
                 Actions(model, showsTv, { showsTv = it }, chooseFile)

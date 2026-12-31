@@ -7,8 +7,7 @@ import { AdbConnection, newKey } from './adb.js'
 import { checkup, isOnline, knock } from './checkup.js'
 import { fit, isApp, openPackage } from './package.js'
 import { infected, notAnApp, problem, titleOf } from './problem.js'
-import { Protection } from './protection.js'
-import { hash } from './scanner.js'
+import { Protection, fingerprint } from './protection.js'
 import { TV } from './tv.js'
 import { Updates } from './updates.js'
 
@@ -20,6 +19,8 @@ export function parseAddress(text) {
   if (!match || match[1].split('.').some(n => n > 255) || (match[2] && !(match[2] > 0 && match[2] < 65536))) return null
   return { host: match[1], port: Number(match[2] ?? 5555) }
 }
+
+const addressOf = ({ host, port }) => port === 5555 ? host : `${host}:${port}`
 
 export class Model extends EventEmitter {
   link = 'searching'
@@ -44,7 +45,7 @@ export class Model extends EventEmitter {
     super()
     Object.assign(this, { folder, discovery, trash, onFinish, retry })
     fs.mkdirSync(path.join(folder, 'apps'), { recursive: true })
-    this.store = { addresses: [], known: [], ...this.readJSON('settings.json') }
+    this.store = { addresses: [], known: [], homes: {}, ...this.readJSON('settings.json') }
     this.protection = new Protection(scanner, () => this.changed())
     this.updates = new Updates({ ...updates, folder: path.join(folder, 'updates'), isAutomatic: !this.store.manualUpdates, onChange: () => this.changed() })
     // First-run questions, before there's any TV to talk about.
@@ -79,14 +80,39 @@ export class Model extends EventEmitter {
   }
 
   get tvs() {
-    const found = this.discovery.tvs.map(tv => ({ port: 5555, ...tv }))
-    return [...found, ...this.store.addresses.flatMap(address => {
-      const place = parseAddress(address)
-      return !place || found.some(tv => tv.host === place.host && tv.port === place.port) ? [] : [{ id: address, name: address, kind: 'unknown', ...place }]
-    })]
+    const { store } = this, list = []
+    for (const tv of this.discovery.tvs) {
+      const place = { port: 5555, ...tv }, address = addressOf(place)
+      // Whoever was chosen by address stays known by it.
+      list.push({ ...place, address, id: store.tv === address && store.addresses.includes(address) ? address : tv.id })
+    }
+    for (const id of store.addresses) {
+      const place = parseAddress(id), address = place && addressOf(place)
+      if (place && !list.some(tv => tv.address === address)) list.push({ id, name: id, kind: 'unknown', address, ...place })
+    }
+    // Any device can use any name, so ones with the same name stay apart, and the one that was chosen keeps it.
+    const isHome = tv => this.home(tv.id) === tv.address, taken = new Set()
+    return list.sort((a, b) => isHome(b) - isHome(a)).map(tv => {
+      const other = `${tv.id} (${tv.address})`
+      if (!isHome(tv) && (taken.has(tv.id) || this.home(other))) return { ...tv, id: other, name: `${tv.name} (${tv.address})` }
+      taken.add(tv.id)
+      return tv
+    })
   }
 
+  /** Where a TV was when it was chosen. */
+  home(id) { return Object.hasOwn(this.store.homes, id) ? this.store.homes[id] : this.store.addresses.includes(id) ? id : null }
+  setHome({ id, address }) { this.save({ homes: { ...this.store.homes, [id]: address } }) }
+
   get selected() { return this.tvs.find(tv => tv.id === this.store.tv) }
+  /**
+   * The new address, if the chosen TV shows up somewhere else. A name proves nothing: another device could borrow it
+   * and use Toss's approval to get into the real TV. So Toss stays away until the person says it's theirs.
+   */
+  get moved() {
+    const { selected } = this, home = selected && this.home(selected.id)
+    return home && home !== selected.address ? selected.address : null
+  }
   get kind() {
     // Fire TV models all start with AFT.
     if (this.details?.model.startsWith('AFT')) return 'fire'
@@ -106,7 +132,7 @@ export class Model extends EventEmitter {
     return {
       link: this.link,
       tvs: this.tvs.map(({ id, name }) => ({ id, name })),
-      tv: store.tv ? { id: store.tv, name: this.selected?.name ?? store.tv, kind: this.kind } : null,
+      tv: store.tv ? { id: store.tv, name: this.selected?.name ?? store.tv, kind: this.kind, moved: this.moved } : null,
       apps: this.apps.map(app),
       appsLoaded: this.appsLoaded,
       launching: this.launching && app(this.launching),
@@ -169,7 +195,7 @@ export class Model extends EventEmitter {
 
   async tryConnecting() {
     const target = this.selected
-    if (!target) return
+    if (!target || this.moved) return
     const controller = this.connecting = new AbortController()
     try {
       const adb = await AdbConnection.connect({
@@ -185,6 +211,7 @@ export class Model extends EventEmitter {
       this.details = details
       this.lastSeen = Date.now()
       if (!this.store.known.includes(target.id)) this.save({ known: [...this.store.known, target.id] })
+      if (!this.home(target.id)) this.setHome(target)
       this.setLink('ready')
       this.loadApps()
       this.startNext()
@@ -204,6 +231,7 @@ export class Model extends EventEmitter {
       if (tv && known.includes(tv) && !isAwaiting) return this.setLink('asleep')
       return this.setLink(!this.tvs.length || isAwaiting ? 'searching' : 'choose')
     }
+    if (this.moved) return this.setLink('moved')
     this.setLink(!this.hasTried ? 'connecting' : known.includes(tv) ? 'asleep' : 'setup')
   }
 
@@ -219,10 +247,21 @@ export class Model extends EventEmitter {
 
   select(id) {
     this.finishGuide()
-    if (id === this.store.tv || !this.tvs.some(tv => tv.id === id)) return
+    const place = this.tvs.find(tv => tv.id === id)
+    if (id === this.store.tv || !place) return
     this.disconnect()
     this.save({ tv: id })
+    if (!this.home(id) && !this.store.known.includes(id)) this.setHome(place)
     this.setLink('connecting')
+    this.wake?.()
+  }
+
+  /** The person says the TV really is at this new address. */
+  confirmMove(address) {
+    if (!address || address !== this.moved) return
+    this.hasTried = false
+    this.setHome(this.selected)
+    this.refreshLink()
     this.wake?.()
   }
 
@@ -238,10 +277,10 @@ export class Model extends EventEmitter {
   }
 
   forget() {
-    const { tv, known, addresses } = this.store
+    const { tv, known, addresses, homes: { [tv]: _, ...homes } } = this.store
     this.disconnect()
     this.isShowingSettings = false
-    this.save({ tv: null, known: known.filter(id => id !== tv), addresses: addresses.filter(id => id !== tv) })
+    this.save({ tv: null, known: known.filter(id => id !== tv), addresses: addresses.filter(id => id !== tv), homes })
     this.refreshLink()
   }
 
@@ -306,21 +345,21 @@ export class Model extends EventEmitter {
     const { signal } = job.controller
     const update = changes => { if (this.job === job) { Object.assign(job, changes); this.changed() } }
     const incoming = path.join(this.folder, `incoming-${randomUUID()}`)
-    let app, { file } = job, sum = null
+    const isScanning = this.protection.isOn
+    let app, { file } = job
     try {
-      if (this.protection.isOn) {
+      if (isScanning) {
         // What's scanned has to be what's installed, so nothing else gets to touch it in between.
         fs.mkdirSync(incoming, { mode: 0o700 })
         file = path.join(incoming, path.basename(job.file))
         await fs.promises.copyFile(job.file, file, fs.constants.COPYFILE_FICLONE)
-        sum = await hash(file)
       }
-      app = await openPackage(file)
+      app = await openPackage(file, { folder: isScanning ? incoming : undefined, signal })
       update({ info: app.info })
-      const fitted = fit(app, details)
+      const fitted = fit(app, details), sum = isScanning ? await fingerprint(fitted) : null
       if (sum && sum !== job.approved) {
         update({ step: 'scanning', scanned: sum })
-        const { threat } = await this.protection.check(file, sum, signal)
+        const { threat } = await this.protection.check(fitted, sum, signal)
         if (signal.aborted) throw new Error('ABORTED')
         if (threat) return update({ step: 'failed', problem: infected(threat) })
         this.onFinish()

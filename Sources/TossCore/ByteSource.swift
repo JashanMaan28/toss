@@ -7,10 +7,12 @@ public protocol ByteSource: Sendable {
 }
 
 public final class FileSource: ByteSource {
+    public let url: URL
     public let size: Int
     private let descriptor: Int32
 
     public init(_ url: URL) throws {
+        self.url = url
         descriptor = open(url.path, O_RDONLY)
         guard descriptor >= 0 else { throw CocoaError(.fileReadNoSuchFile) }
         size = Int(lseek(descriptor, 0, SEEK_END))
@@ -41,6 +43,17 @@ public struct SliceSource: ByteSource {
     public func read(_ offset: Int, _ count: Int) async throws -> Data {
         guard offset >= 0, count >= 0, offset + count <= size else { throw ZipError.damaged }
         return try await base.read(self.offset + offset, count)
+    }
+}
+
+/// Limits how much work one file can ask for. A few bytes can describe any amount, and real apps need very little.
+final class Budget {
+    private var left: Int
+    init(_ amount: Int) { left = amount }
+    func take(_ amount: Int = 1) -> Bool {
+        guard amount >= 0, left >= amount else { left = 0; return false }
+        left -= amount
+        return true
     }
 }
 

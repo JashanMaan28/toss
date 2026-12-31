@@ -34,6 +34,9 @@ export function sign(pem, token) {
   return crypto.privateEncrypt({ key: pem, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.concat([SHA1_PREFIX, token]))
 }
 
+/** Longest answer to a command. Anything longer isn't a TV. */
+const LONGEST = 8 << 20
+
 class Stream {
   constructor(connection, id, signal) {
     this.connection = connection
@@ -41,6 +44,7 @@ class Stream {
     this.id = id
     this.remote = 0
     this.chunks = []
+    this.room = LONGEST
     this.closed = false
     this.waiters = new Set()
     this.ready = false
@@ -48,8 +52,9 @@ class Stream {
 
   wake() { for (const waiter of [...this.waiters]) waiter() }
 
-  async until(done, timeout) {
-    const { connection } = this
+  /** `timeout` is for silence, `limit` for the whole wait. */
+  async until(done, timeout, limit = Infinity) {
+    const { connection } = this, end = Date.now() + limit
     while (!done()) {
       if (connection.error) throw connection.error
       if (this.signal?.aborted) throw new AdbError('ABORTED')
@@ -60,7 +65,7 @@ class Stream {
           this.signal?.removeEventListener('abort', finish)
           error instanceof Error ? reject(error) : resolve()
         }
-        const timer = setTimeout(() => finish(new AdbError('TIMEOUT')), timeout)
+        const timer = setTimeout(() => finish(new AdbError('TIMEOUT')), Math.min(timeout, Math.max(0, end - Date.now())))
         this.waiters.add(finish)
         this.signal?.addEventListener('abort', finish)
       })
@@ -77,7 +82,7 @@ class Stream {
   }
 
   async readAll(timeout) {
-    await this.until(() => this.closed, timeout)
+    await this.until(() => this.closed, timeout, Math.max(timeout, 120_000))
     return Buffer.concat(this.chunks)
   }
 
@@ -110,7 +115,7 @@ export class AdbConnection {
       const settle = action => { clearTimeout(timer); signal?.removeEventListener('abort', abort); action() }
       const abort = () => connection.fail(new AdbError('ABORTED'))
       signal?.addEventListener('abort', abort)
-      let signed = false
+      let signed = false, asked = false
 
       connection.onHandshake = (command, arg0, arg1, data) => {
         if (command === STLS) return connection.fail(new AdbError('NEEDS_PAIRING'))
@@ -119,9 +124,12 @@ export class AdbConnection {
             signed = true
             connection.send(AUTH, 2, 0, sign(key, data))
           } else {
-            clearTimeout(timer)
-            timer = setTimeout(() => connection.fail(new AdbError('NOT_APPROVED')), 120_000)
-            onApproval()
+            if (!asked) {
+              asked = true
+              clearTimeout(timer)
+              timer = setTimeout(() => connection.fail(new AdbError('NOT_APPROVED')), 120_000)
+              onApproval()
+            }
             connection.send(AUTH, 3, 0, publicKey(key, name))
           }
         }
@@ -202,6 +210,7 @@ export class AdbConnection {
       stream.remote = arg0
       stream.ready = true
     } else if (command === WRTE) {
+      if ((stream.room -= data.length + 64) < 0) return this.fail(new AdbError('DISCONNECTED'))
       stream.chunks.push(Buffer.from(data))
       this.send(OKAY, stream.id, arg0).catch(() => {})
     } else if (command === CLSE) {
@@ -222,8 +231,9 @@ export class AdbConnection {
     return stream
   }
 
-  async output(command, timeout = 20_000, signal) {
+  async output(command, timeout = 20_000, signal, longest = LONGEST) {
     const stream = await this.open(`exec:${command}`, timeout, signal)
+    stream.room = Math.max(stream.room, longest)
     try { return await stream.readAll(timeout) } finally { stream.close() }
   }
 

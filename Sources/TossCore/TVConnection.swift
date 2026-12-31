@@ -39,10 +39,10 @@ public struct TVConnection: Sendable, Hashable {
         try socket.request("exec:\(command)")
     }
 
-    func output(_ command: String, timeout: Int = 20) async throws -> Data {
+    func output(_ command: String, timeout: Int = 20, longest: Int = 8 << 20) async throws -> Data {
         try await ADB.withSocket(timeout: timeout) { socket in
             try open(socket, command)
-            return try socket.readAll()
+            return try socket.readAll(longest: longest, within: .seconds(max(timeout, 120)))
         }
     }
 
@@ -207,7 +207,8 @@ struct RemoteSource: ByteSource {
         guard count > 0 else { return Data() }
         let block = 4096, first = offset / block, last = (offset + count - 1) / block
         let data = try await connection.output(
-            "dd if='\(path)' bs=\(block) skip=\(first) count=\(last - first + 1) 2>/dev/null")
+            "dd if='\(path)' bs=\(block) skip=\(first) count=\(last - first + 1) 2>/dev/null",
+            longest: (last - first + 1) * block)
         let start = offset - first * block
         guard data.count >= start + count else { throw ZipError.damaged }
         return data.subdata(in: start..<start + count)

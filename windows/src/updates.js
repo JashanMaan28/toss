@@ -25,9 +25,17 @@ export function readList(list, signature, key = KEY) {
   const release = JSON.parse(list)
   if (!numbers(release.version)) throw new Error('UNTRUSTED')
   for (const kind of ['windows', 'portable']) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(release[kind]?.file ?? '')) throw new Error('UNTRUSTED')
+    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(release[kind]?.file ?? '') || !(release[kind].size > 0)) throw new Error('UNTRUSTED')
   }
   return release
+}
+
+/** A response's bytes, but never more than `most` of them. */
+async function* limited(response, most) {
+  for await (const chunk of response.body) {
+    if ((most -= chunk.length) < 0) throw new Error('UNTRUSTED')
+    yield chunk
+  }
 }
 
 export class Updates {
@@ -67,7 +75,9 @@ export class Updates {
     const get = async file => {
       const response = await fetch(`${this.base}/latest/download/${file}`, { cache: 'no-store', signal: AbortSignal.timeout(30_000) })
       if (!response.ok) throw new Error('UNREACHABLE')
-      return Buffer.from(await response.arrayBuffer())
+      const chunks = []
+      for await (const chunk of limited(response, 64 << 10)) chunks.push(chunk)
+      return Buffer.concat(chunks)
     }
     const release = readList(await get('update.json'), await get('update.json.sig'), this.key)
     const old = await fs.promises.readdir(this.folder).catch(() => [])
@@ -81,7 +91,7 @@ export class Updates {
   }
 
   async download(release, file) {
-    const { file: name, sha256 } = release[this.app.kind]
+    const { file: name, sha256, size } = release[this.app.kind]
     // Already here if Toss was closed before it could go in.
     if (fs.existsSync(file) && await hash(file) === sha256) return file
     await fs.promises.mkdir(this.folder, { recursive: true })
@@ -89,7 +99,8 @@ export class Updates {
     if (!response.ok) throw new Error('UNREACHABLE')
     const part = `${file}.part`
     const out = await fs.promises.open(part, 'w')
-    try { for await (const chunk of response.body) await out.write(chunk) } finally { await out.close() }
+    let isWhole = false
+    try { for await (const chunk of limited(response, size)) await out.write(chunk); isWhole = true } finally { await out.close(); if (!isWhole) await fs.promises.rm(part, { force: true }) }
     if (await hash(part) !== sha256) { await fs.promises.rm(part, { force: true }); throw new Error('UNTRUSTED') }
     await fs.promises.rename(part, file)
     return file

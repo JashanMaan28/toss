@@ -38,6 +38,8 @@ struct Problem: Equatable {
             canContinue = true
         case is ScanError:
             self.init("Couldn’t scan this app", "Try again, or turn off scanning in Settings.", fix: .retry(file))
+        case PackageError.noSpace:
+            self.init("Not enough space", "Free up space on this Mac, then try again.", fix: .retry(file))
         case PackageError.encrypted:
             self.init("This bundle is locked", "Get the app as an APK or XAPK instead.")
         case is PackageError, is ZipError:

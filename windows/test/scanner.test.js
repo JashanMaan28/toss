@@ -15,7 +15,7 @@ async function detects(scanner) {
   const folder = scratch(), bad = path.join(folder, 'ünïcode ✓.apk'), good = path.join(folder, 'good.apk')
   fs.writeFileSync(bad, eicar)
   fs.copyFileSync(new URL('sample.apk', import.meta.url), good)
-  const [first, second] = await Promise.all([scanner.scan(bad), scanner.scan(good)])
+  const [first, second] = await Promise.all([scanner.scan([good, bad]), scanner.scan([good, good])])
   assert.match(first.threat, /eicar/i)
   assert.equal(second.threat, null)
   assert.ok(!fs.readdirSync(scanner.folder).some(name => name.startsWith('scan-')))

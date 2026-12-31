@@ -4,18 +4,9 @@ import Network
 import SwiftUI
 import TossCore
 
-struct TV: Identifiable, Hashable {
-    enum Kind { case fire, android, unknown }
-    let id: String
-    var name: String
-    /// Network address. Missing for devices ADB already knows, such as USB.
-    var host: String?
-    var kind = Kind.unknown
-}
-
 @Observable
 final class AppModel {
-    enum Link: Equatable { case searching, choose, blocked, missingADB, connecting, asleep, setup, approve, pair, ready }
+    enum Link: Hashable { case searching, choose, blocked, missingADB, connecting, asleep, moved(String), setup, approve, pair, ready }
 
     struct Job: Identifiable, Equatable {
         enum Step: Equatable { case reading, scanning, clean, sending(Int, of: Int), finishing, done, failed(Problem) }
@@ -95,6 +86,10 @@ final class AppModel {
     /// TVs that connected before. If one goes quiet it's most likely off, not missing setup.
     private var trusted = Set(UserDefaults.standard.stringArray(forKey: "known") ?? [])
 
+    private var homes = Homes(UserDefaults.standard.dictionary(forKey: "homes") as? [String: String] ?? [:]) {
+        didSet { UserDefaults.standard.set(homes.places, forKey: "homes") }
+    }
+
     var selected: TV? { tvs.first { $0.id == selectedID } }
     var tvName: String { selected?.name ?? selectedID ?? "Your TV" }
     var tint: Color {
@@ -106,6 +101,7 @@ final class AppModel {
 
     func run() async {
         manual = (UserDefaults.standard.stringArray(forKey: "addresses") ?? []).map { TV(id: $0, name: $0, host: $0) }
+        for tv in manual where homes[tv.id] == nil { homes[tv.id] = tv.host }
         if selectedID == nil, trusted.isEmpty, !UserDefaults.standard.bool(forKey: "welcomed") { guide = .welcome }
         protection.start()
         updates.start()
@@ -142,7 +138,7 @@ final class AppModel {
     }
 
     private func tryConnecting() async {
-        guard let tv = selected, let host = tv.host else { return }
+        guard let tv = selected, let host = tv.host, homes.moved(tv) == nil else { return }
         for stale in devices where stale.state == .offline && matches(stale, tv) { await ADB.disconnect(stale.serial) }
         defer { if selectedID == tv.id { hasTried = true } }
         if let service = discovery.wireless.first(where: { $0.host == host }), await ADB.isOpen(host, port: service.port) {
@@ -162,7 +158,15 @@ final class AppModel {
         // Fire TVs change their service name on restart, so they're remembered by title.
         var list = discovery.fireTVs.map { TV(id: $0.title ?? $0.name, name: $0.title ?? "Fire TV", host: $0.host, kind: .fire) }
         list += discovery.androidTVs.map { TV(id: $0.name, name: $0.name, host: $0.host, kind: .android) }
+        // Whoever was chosen by address stays known by it.
+        for i in list.indices where list[i].host == selectedID && manual.contains(where: { $0.id == selectedID }) { list[i].id = list[i].host! }
         list += manual.filter { m in !list.contains { $0.host == m.host } }
+        // Still connected, whatever the network says its name is now.
+        if let id = selectedID, let home = homes[id], !list.contains(where: { $0.host == home }),
+           devices.contains(where: { $0.state == .ready && $0.serial.hasPrefix("\(home):") }) {
+            list.append(TV(id: id, name: selected?.host == home ? selected!.name : id, host: home, kind: selected?.kind ?? .unknown))
+        }
+        list = homes.arrange(list)
         let known = list
         list += devices.filter { d in !known.contains { matches(d, $0) } }.map { device in
             tvs.first { $0.id == device.serial } ?? TV(id: device.serial, name: device.serial)
@@ -173,6 +177,7 @@ final class AppModel {
             setLink(!isServerUp && ADB.locate() == nil ? .missingADB : discovery.isBlocked ? .blocked : tvs.isEmpty || isAwaitingRemembered ? .searching : .choose)
             return
         }
+        if let address = homes.moved(tv) { return setLink(.moved(address)) }
         let mine = devices.filter { matches($0, tv) }
         if let ready = mine.first(where: { $0.state == .ready }) {
             if connection?.serial != ready.serial || link != .ready { await attach(ready.serial) }
@@ -205,6 +210,7 @@ final class AppModel {
         if let selectedID, trusted.insert(selectedID).inserted {
             UserDefaults.standard.set(Array(trusted), forKey: "known")
         }
+        if let tv = selected, let host = tv.host, homes[tv.id] == nil { homes[tv.id] = host }
         setLink(.ready)
         Task { await loadApps() }
         startNext()
@@ -216,6 +222,7 @@ final class AppModel {
         work?.cancel()
         selectedID = tv.id
         hasTried = false
+        if homes[tv.id] == nil, !trusted.contains(tv.id) { homes[tv.id] = tv.host }
         UserDefaults.standard.set(tv.id, forKey: "tv")
         withAnimation(Motion.swap) {
             connection = nil
@@ -224,6 +231,14 @@ final class AppModel {
             job = nil
             link = .connecting
         }
+        Task { await refreshLink() }
+    }
+
+    /// The person says the TV really is at this new address.
+    func confirmMove(to address: String) {
+        guard let tv = selected, homes.moved(tv) == address else { return }
+        homes[tv.id] = address
+        hasTried = false
         Task { await refreshLink() }
     }
 
@@ -274,7 +289,7 @@ final class AppModel {
         case .setup: return 1
         case .searching, .choose, .connecting, .blocked: return 2
         case .approve, .pair: return 3
-        case .missingADB, .asleep, .ready: return nil
+        case .missingADB, .asleep, .moved, .ready: return nil
         }
     }
 
@@ -370,14 +385,15 @@ final class AppModel {
         do {
             // What's scanned has to be what's installed, so nothing else gets to touch it in between.
             if protection.isOn { copy = try await PrivateCopy.make(of: new.file) }
-            let opened = try await AppPackage.open(copy?.file ?? new.file)
+            let opened = try await AppPackage.open(copy?.file ?? new.file, unpackingInto: copy?.folder)
             package = opened
             withAnimation(Motion.glow) { job?.info = opened.info }
             let fitted = try opened.fitted(to: details)
 
-            if protection.isOn, let copy, copy.hash != new.approved {
-                withAnimation(Motion.swap) { job?.step = .scanning; job?.scanned = copy.hash }
-                let verdict = try await protection.check(copy.file, hash: copy.hash)
+            let hash = copy == nil ? nil : try await fitted.fingerprint()
+            if let hash, hash != new.approved {
+                withAnimation(Motion.swap) { job?.step = .scanning; job?.scanned = hash }
+                let verdict = try await protection.check(fitted, hash: hash)
                 try Task.checkCancellation()
                 guard job?.id == new.id else { return }
                 if case .infected(let threat) = verdict {
@@ -481,6 +497,7 @@ final class AppModel {
         work?.cancel()
         if let serial = connection?.serial, selected?.host != nil { Task { await ADB.disconnect(serial) } }
         trusted.remove(id)
+        homes[id] = nil
         manual.removeAll { $0.id == id }
         UserDefaults.standard.set(Array(trusted), forKey: "known")
         UserDefaults.standard.set(manual.map(\.id), forKey: "addresses")
@@ -582,6 +599,7 @@ final class AppModel {
         case "setup", "queued": .setup
         case "approve": .approve
         case "asleep": .asleep
+        case "moved": .moved("192.0.2.44")
         case "pair": .pair
         default: .ready
         }
@@ -632,16 +650,16 @@ final class AppModel {
 
 /// A copy nobody else knows about. On the same disk it takes no time or space.
 private struct PrivateCopy: Sendable {
-    let folder: URL, file: URL, hash: String
+    let folder: URL, file: URL
 
     @concurrent
     static func make(of original: URL) async throws -> PrivateCopy {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Toss-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         do {
-            let file = folder.appending(path: original.lastPathComponent)
+            let file = folder.appending(path: "app.\(original.pathExtension)")
             try FileManager.default.copyItem(at: original.resolvingSymlinksInPath(), to: file)
-            return PrivateCopy(folder: folder, file: file, hash: try MalwareScanner.hash(of: file))
+            return PrivateCopy(folder: folder, file: file)
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw PackageError.unreadable

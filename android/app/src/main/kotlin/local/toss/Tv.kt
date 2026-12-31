@@ -55,7 +55,7 @@ class Tv(val adb: AdbConnection) {
             readRemoteInfo(context, local, size) { offset, count ->
                 val first = offset / 4096
                 val last = (offset + count - 1) / 4096
-                val data = adb.output("dd if=$file bs=4096 skip=$first count=${last - first + 1} 2>/dev/null")
+                val data = adb.output("dd if=$file bs=4096 skip=$first count=${last - first + 1} 2>/dev/null", longest = maxOf(8L shl 20, (last - first + 1) * 8192))
                 val start = (offset - first * 4096).toInt()
                 if (data.size < start + count) throw IOException("Cut short")
                 data.copyOfRange(start, start + count)

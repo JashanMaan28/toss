@@ -13,6 +13,8 @@ class StringPool {
     this.count = bytes.u32(start + 8)
     this.utf8 = (bytes.u32(start + 16) & 0x100) !== 0
     this.base = start + bytes.u32(start + 20)
+    // Files can point at the same long text again and again. Nothing real needs this much.
+    this.left = 64 << 20
   }
   get(index) {
     const { bytes } = this
@@ -22,12 +24,14 @@ class StringPool {
       p += bytes.u8(p) & 0x80 ? 2 : 1
       let length = bytes.u8(p)
       if (length & 0x80) { length = (length & 0x7f) << 8 | bytes.u8(p + 1); p++ }
-      return bytes.b.toString('utf8', p + 1, p + 1 + length)
+      return this.take(length) ? bytes.b.toString('utf8', p + 1, p + 1 + length) : undefined
     }
     let length = bytes.u16(p)
     if (length & 0x8000) { length = (length & 0x7fff) << 16 | bytes.u16(p + 2); p += 2 }
-    return bytes.b.toString('utf16le', p + 2, Math.min(bytes.length, p + 2 + length * 2))
+    length = Math.min(length * 2, Math.max(0, bytes.length - p - 2))
+    return this.take(length) ? bytes.b.toString('utf16le', p + 2, p + 2 + length) : undefined
   }
+  take(length) { return (this.left -= length) >= 0 }
 }
 
 const value = (type, data, strings) => ({ type, data, string: type === 0x03 ? strings?.get(data) : undefined })
@@ -65,7 +69,7 @@ export function parseXML(buffer) {
       const attributes = {}
       for (let i = 0; i < bytes.u16(body + 12); i++) {
         const a = first + i * stride
-        if (a + 20 > bytes.length) break
+        if (a + 20 > Math.min(bytes.length, p + size)) break
         const index = bytes.u32(a + 4), name = KNOWN[ids[index]] ?? strings?.get(index)
         if (name) attributes[name] = value(bytes.u8(a + 15), bytes.u32(a + 16), strings)
       }
@@ -82,6 +86,8 @@ export const descendants = node => node.children.flatMap(child => [child, ...des
 
 export class ResourceTable {
   chunks = new Map()
+  /** How much looking around one file gets. Real apps need a tiny part of it. */
+  steps = 20_000_000
 
   constructor(buffer) {
     const bytes = this.bytes = new Bytes(buffer)
@@ -111,6 +117,7 @@ export class ResourceTable {
     const flags = bytes.u8(chunk + 9), count = bytes.u32(chunk + 12)
     const table = chunk + bytes.u16(chunk + 2), entries = chunk + bytes.u32(chunk + 16)
     if (flags & 1) {
+      this.steps -= Math.min(count, 0xffff)
       for (let i = 0; i < Math.min(count, 0xffff); i++) {
         if (bytes.u16(table + i * 4) === index) return entries + bytes.u16(table + i * 4 + 2) * 4
       }
@@ -128,6 +135,7 @@ export class ResourceTable {
   candidates(id) {
     const { bytes, strings } = this, found = []
     for (const chunk of this.chunks.get(`${id >>> 24}:${id >>> 16 & 0xff}`) ?? []) {
+      if (--this.steps < 0) break
       const entry = this.entry(chunk, id & 0xffff)
       if (entry === undefined) continue
       const flags = bytes.u16(entry + 2)
@@ -144,13 +152,14 @@ export class ResourceTable {
     return found
   }
 
-  /** Follows references until it reaches plain values. */
-  resolve(v, depth = 0) {
+  /** Follows references until it reaches plain values. Each one only once, or they could go in circles. */
+  resolve(v, seen = new Set()) {
     if (!v) return []
     const id = reference(v)
     if (!id) return [{ value: v, density: 0, language: '' }]
-    if (depth >= 8) return []
-    return this.candidates(id).flatMap(c => reference(c.value) ? this.resolve(c.value, depth + 1) : [c])
+    if (seen.has(id) || seen.size >= 64) return []
+    seen.add(id)
+    return this.candidates(id).flatMap(c => reference(c.value) ? this.resolve(c.value, seen) : [c])
   }
 
   string(v) {

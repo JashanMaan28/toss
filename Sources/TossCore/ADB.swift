@@ -63,12 +63,15 @@ final class ADBSocket: @unchecked Sendable {
         return data
     }
 
-    func readAll() throws -> Data {
+    /// Anything longer or slower than this isn't a TV answering a question.
+    func readAll(longest: Int = 8 << 20, within limit: Duration = .seconds(120)) throws -> Data {
         var data = Data()
+        let end = ContinuousClock.now + limit
         while true {
             let next = try readSome()
             if next.isEmpty { return data }
             data += next
+            guard data.count <= longest, .now < end else { throw ADBError.disconnected }
         }
     }
 

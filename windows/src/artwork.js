@@ -11,7 +11,18 @@ function bitmapType(b) {
 }
 
 export class Artwork {
+  // Drawings can refer to each other, so one small file could ask for endless work.
+  steps = 400
+  bytes = 48 << 20
+
   constructor(archive, table) { this.archive = archive; this.table = table; this.counter = 0 }
+
+  async read(path, limit) {
+    if (--this.steps < 0) return null
+    const data = await this.archive.data(path, Math.max(0, Math.min(limit, this.bytes)))
+    this.bytes -= data?.length ?? 0
+    return data
+  }
 
   /** A data URL, or null. */
   async image(v) {
@@ -34,7 +45,7 @@ export class Artwork {
 
   async file(path, depth) {
     if (depth > 4) return null
-    const data = await this.archive.data(path, 16 << 20)
+    const data = await this.read(path, 16 << 20)
     if (!data) return null
     const type = bitmapType(data)
     if (type) {
@@ -61,7 +72,7 @@ export class Artwork {
   }
 
   async draw(node, depth) {
-    if (depth > 4) return null
+    if (depth > 4 || --this.steps < 0) return null
     const child = name => node.children.find(c => c.name === name)
     switch (node.name) {
       case 'adaptive-icon': {
@@ -157,7 +168,7 @@ export class Artwork {
 
   async gradient(v) {
     for (const file of this.files(v)) {
-      const data = await this.archive.data(file, 1 << 20), node = data && parseXML(data)
+      const data = await this.read(file, 1 << 20), node = data && parseXML(data)
       if (node?.name !== 'gradient') continue
       const a = node.attributes, n = key => number(a[key]) ?? 0
       let stops = node.children.filter(c => c.name === 'item')

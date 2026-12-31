@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct APKInfo: Sendable, Codable, Equatable {
@@ -59,7 +60,7 @@ public struct APKInfo: Sendable, Codable, Equatable {
 }
 
 public enum PackageError: Error, Equatable {
-    case unreadable, encrypted
+    case unreadable, encrypted, noSpace
     case wrongChip(needs: Set<String>)
     case tooOld(needs: Int)
 }
@@ -86,29 +87,55 @@ public struct AppPackage: Sendable {
         if let scratch { try? FileManager.default.removeItem(at: scratch) }
     }
 
+    /// Everything that would go to the TV, if it was opened with a folder.
+    var files: [URL] { (parts.map(\.source) + dataFiles.map(\.source)).compactMap { ($0 as? FileSource)?.url } }
+
+    /// Changes if anything that would go to the TV does.
     @concurrent
-    public static func open(_ url: URL) async throws -> AppPackage {
+    public func fingerprint() async throws -> String {
+        guard files.count == parts.count + dataFiles.count else { throw PackageError.unreadable }
+        let names = parts.map { _ in "" } + dataFiles.map(\.name)
+        let lines = try zip(files, names).map { "\(try MalwareScanner.hash(of: $0)) \($1)" }
+        return SHA256.hash(data: Data(lines.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// With a `folder`, everything that can be installed ends up in there as a file, so it can be scanned.
+    @concurrent
+    public static func open(_ url: URL, unpackingInto folder: URL? = nil) async throws -> AppPackage {
         let file = try FileSource(url)
         let archive: ZipArchive
         do { archive = try await ZipArchive(file) } catch { throw PackageError.unreadable }
         if archive.entries["AndroidManifest.xml"] != nil {
             return AppPackage(info: try await APKInfo.read(file), parts: [Part(source: file, abi: nil)])
         }
-        return try await openBundle(archive)
+        return try await openBundle(archive, in: folder)
     }
 
-    private static func openBundle(_ archive: ZipArchive) async throws -> AppPackage {
-        let scratch = FileManager.default.temporaryDirectory.appending(path: "Toss-\(UUID().uuidString)")
+    /// Unpacking must never fill the disk, whatever a file claims to hold.
+    private static func checkSpace(for entries: [ZipArchive.Entry], in folder: URL) throws {
+        let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity ?? 0
+        guard entries.reduce(0, { $0 + $1.size }) <= min(32 << 30, free - 1 << 30) else { throw PackageError.noSpace }
+    }
+
+    private static func openBundle(_ archive: ZipArchive, in folder: URL?) async throws -> AppPackage {
+        let parent = folder ?? FileManager.default.temporaryDirectory
+        let scratch = parent.appending(path: "Toss-\(UUID().uuidString)")
         do {
             var names = archive.entries.keys.filter { $0.hasSuffix(".apk") }.sorted()
             // bundletool output has both splits and prebuilt standalones. Only one set can be installed.
             if names.contains("universal.apk") { names = ["universal.apk"] }
             else if names.contains(where: { $0.hasPrefix("splits/") }) { names.removeAll { !$0.hasPrefix("splits/") } }
-            guard !names.isEmpty else { throw PackageError.unreadable }
+            guard !names.isEmpty, names.count <= 1000 else { throw PackageError.unreadable }
+            let data = archive.entries.values.compactMap { entry -> (name: String, entry: ZipArchive.Entry)? in
+                let file = entry.name.split(separator: "/").last.map(String.init) ?? ""
+                return entry.name.hasSuffix(".obb") && file.wholeMatch(of: /[A-Za-z0-9_.\-]+/) != nil ? (file, entry) : nil
+            }.sorted { $0.name < $1.name }
+            let isFile = folder != nil
+            try checkSpace(for: (names.compactMap { archive.entries[$0] } + data.map(\.entry)).filter { isFile || !$0.isStored }, in: parent)
 
             var base: APKInfo?, parts: [Part] = [], splitABIs: Set<String> = []
             for name in names {
-                let source = try await archive.open(archive.entries[name]!, unpackingInto: scratch)
+                let source = try await archive.open(archive.entries[name]!, unpackingInto: scratch, asFile: isFile)
                 let info: APKInfo
                 do { info = try await APKInfo.read(source) } catch is ZipError { throw PackageError.encrypted }
                 if info.splitName == nil {
@@ -126,11 +153,9 @@ public struct AppPackage: Sendable {
             info.abis.formUnion(splitABIs)
 
             var package = AppPackage(info: info, parts: parts, scratch: scratch)
-            for (name, entry) in archive.entries where name.hasSuffix(".obb") {
-                let file = name.split(separator: "/").last.map(String.init) ?? ""
-                guard file.wholeMatch(of: /[A-Za-z0-9_.\-]+/) != nil else { continue }
+            for (name, entry) in data {
                 package.dataFiles.append(DataFile(
-                    name: file, source: try await archive.open(entry, unpackingInto: scratch)))
+                    name: name, source: try await archive.open(entry, unpackingInto: scratch, asFile: isFile)))
             }
             return package
         } catch {

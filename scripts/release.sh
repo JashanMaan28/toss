@@ -22,8 +22,11 @@ git push -q origin main
 commit=$(git rev-parse HEAD)
 
 print "Waiting for CI"
-until run=$(gh run list --workflow ci.yml --commit $commit --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [[ -n $run ]]; do sleep 3; done
+until run=$(gh run list --workflow ci.yml --commit $commit --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty') && [[ -n $run ]]; do sleep 3; done
 gh run watch $run --exit-status --interval 10 >/dev/null || fail "CI failed: gh run view $run"
+# The Windows app is built there and signed here, so it must come from GitHub's own computers.
+runner=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "Windows") | "\(.runner_group_id) \(.runner_group_name)"')
+[[ $runner == "0 GitHub Actions" ]] || fail "The Windows app wasn't built by GitHub: ${runner:-no runner}"
 
 out=dist/release/$version
 [[ ! -e $out ]] || fail "$out is left over from an earlier try. Move it away first."

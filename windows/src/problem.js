@@ -20,6 +20,7 @@ export function problem(error, { file, app, tv }) {
     switch (error.code) {
       case 'WRONG_CHIP': return make('Wrong version for this TV', `This file is for ${[...error.detail].sort().join(' or ')}. Look for ${chip}.`)
       case 'TOO_OLD': return make(`${name} needs Android ${androidVersion(error.detail)}`, `Your TV has Android ${androidVersion(tv?.sdk ?? 0)}. Look for an older version.`)
+      case 'NO_SPACE': return make('Not enough space', 'Free up space on this PC, then try again.', 'retry')
       case 'LOCKED': return make('This bundle is locked', 'Get the app as an APK or XAPK instead.')
     }
   }

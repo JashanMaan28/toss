@@ -104,6 +104,11 @@ const links = {
   connecting: waiting('Connecting', () => view.tv?.name),
   asleep: helpable('Turn on your TV', () => `${view.tv?.name} isn’t answering. If it’s on, check debugging is too.`),
   approve: helpable('Check your TV', () => `Tick Always allow, then choose ${view.tv?.kind === 'fire' ? 'OK' : 'Allow'}.`),
+  moved: () => {
+    const head = headline('Did your TV move?'), made = page(head, h('div.row', {}, button('Connect', () => call('confirmMove', view.tv?.moved), '.main'), button('Not working?', askHelp)))
+    made.update = () => head.set('Did your TV move?', `${view.tv?.name} is now at ${view.tv?.moved}. Check that address in your TV’s network settings.`)
+    return made
+  },
   setup: setupPage,
   ready: () => page(headline('Drop an app', 'APK, XAPK, APKS or APKM'), button('Choose file', () => call('chooseFiles'), '.main')),
 }

@@ -4,6 +4,18 @@ import AppKit
 struct DrawableRenderer {
     let archive: ZipArchive
     let table: ResourceTable
+    // Drawings can refer to each other, so one small file could ask for endless work.
+    private let steps = Budget(400), bytes = Budget(48 << 20)
+
+    init(archive: ZipArchive, table: ResourceTable) {
+        self.archive = archive
+        self.table = table
+    }
+
+    private func read(_ path: String, limit: Int) async -> Data? {
+        guard steps.take(), let entry = archive.entries[path], bytes.take(entry.size) else { return nil }
+        return try? await archive.data(path, limit: limit)
+    }
 
     func image(for value: ResourceValue?) async -> CGImage? {
         for path in files(for: value) {
@@ -24,11 +36,14 @@ struct DrawableRenderer {
     }
 
     private func image(at path: String, size: Int, depth: Int) async -> CGImage? {
-        guard depth < 5, let data = try? await archive.data(path, limit: 16 << 20) else { return nil }
+        guard depth < 5, let data = await read(path, limit: 16 << 20) else { return nil }
         if let node = BinaryXML.parse(data), !node.name.isEmpty {
             return await draw(node, size: size, depth: depth)
         }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = facts[kCGImagePropertyPixelWidth] as? Int, let height = facts[kCGImagePropertyPixelHeight] as? Int,
+              width <= 8192, height <= 8192 else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
@@ -46,7 +61,7 @@ struct DrawableRenderer {
     }
 
     private func draw(_ node: XMLNode, size: Int, depth: Int) async -> CGImage? {
-        guard depth < 5 else { return nil }
+        guard depth < 5, steps.take() else { return nil }
         switch node.name {
         case "adaptive-icon":
             // Layers are 108dp with the middle 72dp visible.
@@ -182,7 +197,7 @@ struct DrawableRenderer {
 
     private func gradient(_ value: ResourceValue, id: Int) async -> String? {
         for path in files(for: value) {
-            guard let data = try? await archive.data(path, limit: 1 << 20), let node = BinaryXML.parse(data),
+            guard let data = await read(path, limit: 1 << 20), let node = BinaryXML.parse(data),
                   node.name == "gradient" else { continue }
             var stops = node.children.filter { $0.name == "item" }.compactMap { item in
                 color(item["color"]).map { (offset: item["offset"]?.number ?? 0, color: $0) }

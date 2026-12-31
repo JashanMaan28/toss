@@ -32,13 +32,14 @@ export function meter(expected = DEFINITIONS_MB) {
   }
 }
 
-export function verdict(status, output) {
-  const names = output.split(/\r?\n/).flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
+/** `files` are the ones that have to be in there. A file that vanished before it was read must not pass. */
+export function verdict(status, output, files = []) {
+  const lines = output.split(/\r?\n/), names = lines.flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
   const threat = names.find(name => !/^Heuristics\.(Limits\.Exceeded|Encrypted)/.test(name))
   if (threat) return { threat }
   // Part of the file couldn't be looked at, so a clean result can't be trusted.
   if (names.length) throw new ScanError('INCOMPLETE')
-  if (status !== 0) throw new ScanError('SCAN_FAILED', output.slice(-400))
+  if (status !== 0 || !files.every(file => lines.includes(`${file}: OK`) || lines.includes(`${file}: Empty file`))) throw new ScanError('SCAN_FAILED', output.slice(-400))
   return { threat: null }
 }
 
@@ -104,27 +105,34 @@ export class Scanner {
     await fs.writeFile(path.join(this.folder, 'freshclam.conf'), 'DatabaseMirror database.clamav.net\n')
     const read = meter()
     // Relative paths, because the tools can't be trusted with every character a Windows user name may have.
+    // Freshclam moves into its database folder and then looks for it again, so it has to start out there.
     const { status, output } = await run(this.fresh(this.folder),
-      ['--config-file=freshclam.conf', '--datadir=db', '--stdout', '--show-progress'],
-      { cwd: this.folder, env: this.env(this.folder), signal, onOutput: text => progress(read(text)) })
+      ['--config-file=../freshclam.conf', '--datadir=.', '--stdout', '--show-progress'],
+      { cwd: path.join(this.folder, 'db'), env: this.env(this.folder), signal, onOutput: text => progress(read(text)) })
     if (status !== 0) throw new ScanError('SETUP_FAILED', output.slice(-400))
     await fs.writeFile(this.stamp, '')
   }
 
   remove() { return fs.rm(this.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
 
-  async scan(file, signal) {
-    const name = `scan-${randomUUID()}.apk`, copy = path.join(this.folder, name)
+  async scan(files, signal) {
+    const id = randomUUID(), names = files.map((_, i) => `scan-${id}-${i}.apk`)
     try {
-      await fs.link(file, copy).catch(() => fs.copyFile(file, copy))
+      for (const [i, file] of files.entries()) {
+        const copy = path.join(this.folder, names[i])
+        await fs.link(file, copy).catch(() => fs.copyFile(file, copy))
+      }
+      await fs.writeFile(path.join(this.folder, `scan-${id}.txt`), names.join('\n') + '\n')
       // Past its default limits ClamAV skips content and calls it clean. Raise them, and alert if they're still hit.
       // It also skips what claims to be encrypted, which Android runs anyway.
       const { status, output } = await run(this.clamscan(this.folder),
-        ['--no-summary', '--infected', '--stdout', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
-          '--max-files=200000', '--max-scantime=900000', '--database=db', name],
+        ['--no-summary', '--stdout', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
+          '--max-files=200000', '--max-scantime=900000', '--database=db', `--file-list=scan-${id}.txt`],
         { cwd: this.folder, env: this.env(this.folder), signal })
-      return verdict(status, output)
-    } finally { await fs.rm(copy, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
+      return verdict(status, output, names)
+    } finally {
+      for (const name of [...names, `scan-${id}.txt`]) await fs.rm(path.join(this.folder, name), { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+    }
   }
 }
 
@@ -150,7 +158,7 @@ export async function unpack(zip, folder) {
     const archive = await ZipArchive.open(source)
     for (const [name, entry] of archive.entries) {
       const match = WANTED.exec(name)
-      if (match) await archive.extract(entry, match[1] ? path.join(folder, match[1]) : path.join(folder, 'certs', match[2]))
+      if (match && entry.size < 1 << 29) await archive.extract(entry, match[1] ? path.join(folder, match[1]) : path.join(folder, 'certs', match[2]))
     }
   } finally { await source.close() }
 }
