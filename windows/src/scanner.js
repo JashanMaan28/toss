@@ -1,5 +1,5 @@
 // ClamAV, kept entirely in one folder: no admin rights, no service, gone when the folder is.
-import crypto, { randomUUID } from 'node:crypto'
+import crypto, { randomBytes, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import fs from 'node:fs/promises'
@@ -32,14 +32,23 @@ export function meter(expected = DEFINITIONS_MB) {
   }
 }
 
-/** `files` are the ones that have to be in there. A file that vanished before it was read must not pass. */
-export function verdict(status, output, files = []) {
-  const lines = output.split(/\r?\n/), names = lines.flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
+const PROOF = 'Toss.Read'
+/** ClamAV leaves out anything in an app that's larger, without a word. */
+const LARGEST = 2000 << 20
+
+/**
+ * `files` are the ones that have to be in there. A file that vanished before it was read must not pass.
+ * An OK alone doesn't mean ClamAV looked inside, so it has to report the proof in each of the `copies`.
+ */
+export function verdict(status, output, files = [], copies = []) {
+  const lines = output.split(/\r?\n/), proofs = copies.map(file => `${file}: ${PROOF}.UNOFFICIAL FOUND`)
+  const names = lines.filter(line => !proofs.includes(line)).flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
   const threat = names.find(name => !/^Heuristics\.(Limits\.Exceeded|Encrypted)/.test(name))
   if (threat) return { threat }
-  // Part of the file couldn't be looked at, so a clean result can't be trusted. ClamAV may say OK even so.
-  if (names.length || /^LibClamAV Error/m.test(output)) throw new ScanError('INCOMPLETE')
-  if (status !== 0 || !files.every(file => lines.includes(`${file}: OK`) || lines.includes(`${file}: Empty file`))) throw new ScanError('SCAN_FAILED', output.slice(-400))
+  if (status !== (copies.length ? 1 : 0) && !names.length) throw new ScanError('SCAN_FAILED', output.slice(-400))
+  // Part of the file couldn't be looked at, so a clean result can't be trusted.
+  if (names.length || /^LibClamAV Error/m.test(output) || !proofs.every(line => lines.includes(line))) throw new ScanError('INCOMPLETE')
+  if (!files.every(file => lines.includes(`${file}: OK`) || lines.includes(`${file}: Empty file`))) throw new ScanError('SCAN_FAILED', output.slice(-400))
   return { threat: null }
 }
 
@@ -115,23 +124,41 @@ export class Scanner {
 
   remove() { return fs.rm(this.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
 
-  async scan(files, signal) {
-    const id = randomUUID(), names = files.map((_, i) => `scan-${id}-${i}.apk`)
+  /** Scans everything that would go to the TV. Apps are scanned as they are, and again rewritten: there's only one way to read the second one. */
+  async check(apps, dataFiles, signal) {
+    const proof = randomBytes(64), copies = []
     try {
-      for (const [i, file] of files.entries()) {
+      let isOdd = false
+      for (const source of apps) {
+        const archive = await ZipArchive.open(source)
+        if (!await archive.isConsistent() || [...archive.entries.values()].some(entry => Math.max(entry.packed, entry.size) >= LARGEST)) { isOdd = true; continue }
+        copies.push(`${source.file}.plain`)
+        await archive.rewrite(copies.at(-1), proof, signal)
+      }
+      const result = await this.scan([...apps, ...dataFiles].map(source => source.file), signal, copies, proof)
+      if (!result.threat && isOdd) throw new ScanError('INCOMPLETE')
+      return result
+    } finally { for (const file of copies) await fs.rm(file, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
+  }
+
+  async scan(files, signal, copies = [], proof = Buffer.alloc(0)) {
+    const id = randomUUID(), all = [...files, ...copies], names = all.map((_, i) => `scan-${id}-${i}.apk`), list = `scan-${id}.txt`, mark = `scan-${id}.hsb`
+    try {
+      for (const [i, file] of all.entries()) {
         const copy = path.join(this.folder, names[i])
         await fs.link(file, copy).catch(() => fs.copyFile(file, copy))
       }
-      await fs.writeFile(path.join(this.folder, `scan-${id}.txt`), names.join('\n') + '\n')
+      await fs.writeFile(path.join(this.folder, list), names.join('\n') + '\n')
+      await fs.writeFile(path.join(this.folder, mark), `${crypto.createHash('sha256').update(proof).digest('hex')}:${proof.length}:${PROOF}\n`)
       // Past its default limits ClamAV skips content and calls it clean. Raise them, and alert if they're still hit.
-      // It also skips what claims to be encrypted, which Android runs anyway.
+      // It also skips what claims to be encrypted, which Android runs anyway. And it mustn't stop at the first match.
       const { status, output } = await run(this.clamscan(this.folder),
-        ['--no-summary', '--stdout', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
-          '--max-files=200000', '--max-scantime=900000', '--database=db', `--file-list=scan-${id}.txt`],
+        ['--no-summary', '--stdout', '--allmatch', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
+          '--max-files=200000', '--max-scantime=900000', '--database=db', ...copies.length ? [`--database=${mark}`] : [], `--file-list=${list}`],
         { cwd: this.folder, env: this.env(this.folder), signal })
-      return verdict(status, output, names)
+      return verdict(status, output, names.slice(0, files.length), names.slice(files.length))
     } finally {
-      for (const name of [...names, `scan-${id}.txt`]) await fs.rm(path.join(this.folder, name), { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      for (const name of [...names, list, mark]) await fs.rm(path.join(this.folder, name), { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
     }
   }
 }

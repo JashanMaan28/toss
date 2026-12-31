@@ -38,7 +38,7 @@ private let environment = ProcessInfo.processInfo.environment
     }
 }
 
-/// Downloads the real scanner: TOSS_TEST_SCANNER=/empty/folder TOSS_TEST_SCAN_FILES=/folder/with/clean.apk+bad.apk+bad.xapk
+/// Downloads the real scanner: TOSS_TEST_SCANNER=/empty/folder TOSS_TEST_SCAN_FILES=/folder/with/clean.apk+bad.apk+bad.xapk+posing.apk
 @Suite(.enabled(if: environment["TOSS_TEST_SCANNER"] != nil)) struct RealScanner {
     @Test func `sets up, catches the test virus, and removes itself`() async throws {
         let scanner = MalwareScanner(folder: URL(filePath: environment["TOSS_TEST_SCANNER"]!).appending(path: "Scan ner"))
@@ -70,6 +70,9 @@ private let environment = ProcessInfo.processInfo.environment
         // The way the app does it.
         let package = try await AppPackage.open(files.appending(path: "clean.apk"))
         #expect(try await scanner.scan(package) == .clean)
+        // Looks like a TAR as well, so ClamAV never opens it and says OK. In the copy it does.
+        let posing = try await AppPackage.open(files.appending(path: "posing.apk"))
+        #expect(try await scanner.scan(posing) == .infected("Eicar-Test-Signature"))
 
         scanner.remove()
         #expect(!FileManager.default.fileExists(atPath: scanner.folder.path))

@@ -58,16 +58,16 @@ export class ZipArchive {
       const nameLength = directory.readUInt16LE(p + 28)
       const name = directory.toString('utf8', p + 46, p + 46 + nameLength)
       archive.entries.set(name, {
-        name, method: directory.readUInt16LE(p + 10), flags: directory.readUInt16LE(p + 8), crc: directory.readUInt32LE(p + 16),
-        packed: directory.readUInt32LE(p + 20), size: directory.readUInt32LE(p + 24), header: directory.readUInt32LE(p + 42),
+        name, method: directory.readUInt16LE(p + 10), flags: directory.readUInt16LE(p + 8), packed: directory.readUInt32LE(p + 20),
+        size: directory.readUInt32LE(p + 24), header: directory.readUInt32LE(p + 42),
         get stored() { return this.method !== 8 },
       })
       p += 46 + nameLength + directory.readUInt16LE(p + 30) + directory.readUInt16LE(p + 32)
     }
-    // Nothing repeated, and nothing before, between or after the index and the end of the file.
+    // Nothing repeated, nothing before, between or after the index and the end of the file, and no numbers kept elsewhere.
     const at = source.size - tailSize + end
     archive.isTidy = p === length && start + length === at && at + 22 + comment === source.size && archive.entries.size === count &&
-      tail.readUInt16LE(end + 10) === count
+      tail.readUInt16LE(end + 8) === count && tail.readUInt16LE(end + 10) === count && Math.max(count + 2, comment) < 0xffff
     return archive
   }
 
@@ -100,29 +100,37 @@ export class ZipArchive {
     return true
   }
 
-  /** The same contents in the plainest possible ZIP, so a scanner can't read it any other way than Android does. */
-  async rewrite(file, signal) {
+  /**
+   * The same contents in the plainest possible ZIP, so a scanner can't read it any other way than Android does.
+   * Zeros go first, so nothing in the app can make it look like another kind of file. `proof` goes last: a scanner that
+   * finds it has been through everything.
+   */
+  async rewrite(file, proof, signal) {
     const archive = this
     await pipeline(async function* () {
       const index = []
       let at = 0
-      const header = (signature, size, name, entry) => {
-        const h = Buffer.alloc(size + name.length), shift = size === 46 ? 2 : 0
-        h.writeUInt32LE(signature, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(20, 4 + shift); h.writeUInt16LE(entry.method, 8 + shift)
-        h.writeUInt16LE(0x21, 12 + shift); h.writeUInt32LE(entry.crc, 14 + shift); h.writeUInt32LE(entry.packed, 18 + shift)
-        h.writeUInt32LE(entry.size, 22 + shift); h.writeUInt16LE(name.length, 26 + shift)
-        name.copy(h, size)
-        return h
-      }
-      for (const entry of archive.entries.values()) {
-        const name = Buffer.from(String(index.length)), listed = header(0x02014b50, 46, name, entry)
+      const add = function* (method, packed, size) {
+        const name = Buffer.from(String(index.length)), [local, listed] = [30, 46].map(length => {
+          const h = Buffer.alloc(length + name.length), shift = length === 46 ? 2 : 0
+          h.writeUInt32LE(shift ? 0x02014b50 : 0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(20, 4 + shift); h.writeUInt16LE(method, 8 + shift)
+          h.writeUInt16LE(0x21, 12 + shift); h.writeUInt32LE(packed, 18 + shift); h.writeUInt32LE(size, 22 + shift); h.writeUInt16LE(name.length, 26 + shift)
+          name.copy(h, length)
+          return h
+        })
         listed.writeUInt32LE(at, 42)
         index.push(listed)
-        const local = header(0x04034b50, 30, name, entry)
+        at += local.length + packed
         yield local
-        yield* archive.raw(entry)
-        at += local.length + entry.packed
       }
+      yield* add(0, 1 << 17, 1 << 17)
+      yield Buffer.alloc(1 << 17)
+      for (const entry of archive.entries.values()) {
+        yield* add(entry.method, entry.packed, entry.size)
+        yield* archive.raw(entry)
+      }
+      yield* add(0, proof.length, proof.length)
+      yield proof
       const end = Buffer.alloc(22), length = index.reduce((sum, h) => sum + h.length, 0)
       end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(index.length, 8); end.writeUInt16LE(index.length, 10)
       end.writeUInt32LE(length, 12); end.writeUInt32LE(at, 16)

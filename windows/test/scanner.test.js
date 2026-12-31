@@ -9,8 +9,9 @@ import { openPackage } from '../src/package.js'
 import { Protection } from '../src/protection.js'
 import { Scanner, unpack } from '../src/scanner.js'
 import { FileSource } from '../src/zip.js'
+import { zip } from './zip.js'
 
-const { TOSS_TEST_CLAMAV: clam, TOSS_TEST_SCANNER: full, TOSS_TEST_WINDOWS_ZIP: zip } = process.env
+const { TOSS_TEST_CLAMAV: clam, TOSS_TEST_SCANNER: full, TOSS_TEST_WINDOWS_ZIP: archive } = process.env
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'toss-scan-'))
 const eicar = ['X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR', '-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'].join('')
 
@@ -40,11 +41,17 @@ async function detects(scanner) {
   protection.state = 'ready'
   assert.deepEqual(await protection.check(app, 'any', new AbortController().signal), { threat: null })
   await app.close()
-  const odd = path.join(folder, 'odd.apk')
-  fs.writeFileSync(odd, unreadable(Buffer.from(eicar)))
-  const source = await FileSource.open(odd)
-  await assert.rejects(protection.check({ parts: [{ source }], dataFiles: [] }, 'odd', new AbortController().signal), { code: 'INCOMPLETE' })
-  await source.close()
+  const ask = async data => {
+    const file = path.join(folder, 'odd.apk')
+    fs.writeFileSync(file, data)
+    const source = await FileSource.open(file)
+    try { return await protection.check({ parts: [{ source }], dataFiles: [] }, 'odd', new AbortController().signal) } finally { await source.close() }
+  }
+  await assert.rejects(ask(unreadable(Buffer.from(eicar))), { code: 'INCOMPLETE' })
+  // Looks like a TAR as well, so ClamAV never opens it and says OK. In the copy it does.
+  const disguise = Buffer.alloc(512)
+  disguise.write('ustar', 257 - 31)
+  assert.match((await ask(zip([{ name: 'a', data: disguise }, { name: 'classes.dex', data: Buffer.from(eicar), method: 8 }]))).threat, /eicar/i)
   assert.ok(!fs.readdirSync(scanner.folder).some(name => name.startsWith('scan-')))
 }
 
@@ -57,10 +64,10 @@ test('finds a test virus and passes a clean app', { skip: !clam, timeout: 120_00
   }))
 })
 
-test('takes only the scanner out of the package', { skip: !zip }, async () => {
+test('takes only the scanner out of the package', { skip: !archive }, async () => {
   const folder = scratch()
   fs.mkdirSync(path.join(folder, 'certs'))
-  await unpack(zip, folder)
+  await unpack(archive, folder)
   const names = fs.readdirSync(folder)
   for (const name of ['clamscan.exe', 'freshclam.exe', 'libclamav.dll', 'libssl-3-x64.dll', 'vcruntime140.dll']) assert.ok(names.includes(name), name)
   assert.ok(!names.some(name => /clamd|sigtool|\.pdb|\.lib/.test(name)))

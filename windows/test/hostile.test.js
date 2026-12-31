@@ -7,43 +7,19 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { crc32, deflateRawSync } from 'node:zlib'
 import { AdbConnection } from '../src/adb.js'
 import { Discovery } from '../src/discovery.js'
 import { Model } from '../src/model.js'
 import { openPackage } from '../src/package.js'
 import { Protection, fingerprint } from '../src/protection.js'
+import { Scanner } from '../src/scanner.js'
 import { TV } from '../src/tv.js'
 import { FileSource, ZipArchive } from '../src/zip.js'
+import { zip } from './zip.js'
 
 const sample = fs.readFileSync(new URL('sample.apk', import.meta.url))
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'toss-hostile-'))
 const save = (data, name = 'app.apk') => { const file = path.join(scratch(), name); fs.writeFileSync(file, data); return file }
-
-/** `local` and `index` replace what a well-made ZIP would say in either place. */
-function zip(files) {
-  const parts = [], index = []
-  let at = 0
-  for (const { name, data, method = 0, local = {}, index: listed = {} } of files) {
-    const raw = method === 8 ? deflateRawSync(data) : data
-    const header = (signature, size, says) => {
-      const { method: m, flags, packed, size: whole } = { method, flags: 0, packed: raw.length, size: data.length, ...says }
-      const h = Buffer.alloc(size), shift = size === 46 ? 2 : 0
-      h.writeUInt32LE(signature, 0); h.writeUInt16LE(20, 4 + shift); h.writeUInt16LE(flags, 6 + shift); h.writeUInt16LE(m, 8 + shift)
-      h.writeUInt16LE(0x21, 12 + shift); h.writeUInt32LE(crc32(data), 14 + shift); h.writeUInt32LE(packed, 18 + shift); h.writeUInt32LE(whole, 22 + shift)
-      h.writeUInt16LE(Buffer.byteLength(name), 26 + shift)
-      return h
-    }
-    const inIndex = header(0x02014b50, 46, listed)
-    inIndex.writeUInt32LE(listed.at ?? at, 42)
-    index.push(inIndex, Buffer.from(name))
-    parts.push(header(0x04034b50, 30, local), Buffer.from(name), raw)
-    at += 30 + Buffer.byteLength(name) + raw.length
-  }
-  const list = Buffer.concat(index), end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(list.length, 12); end.writeUInt32LE(at, 16)
-  return Buffer.concat([...parts, list, end])
-}
 
 const chunk = (type, head, ...rest) => {
   const body = Buffer.concat(rest), h = Buffer.alloc(8)
@@ -107,7 +83,8 @@ test('notices when a ZIP says two different things', async () => {
 
 test('scans exactly what would be installed', async () => {
   const files = [{ name: 'base.apk', data: sample, local: { method: 8 } }, { name: 'main.1.x.obb', data: Buffer.from('data') }], seen = []
-  const scanner = { isInstalled: true, updatedAt: Date.now(), scan: async files => { seen.push(files.map(f => fs.readFileSync(f))); return { threat: null } } }
+  const scanner = Object.defineProperties(new Scanner(scratch()), { isInstalled: { value: true }, updatedAt: { value: Date.now() } })
+  scanner.scan = async (files, _, copies, proof) => { seen.push([...files, ...copies].map(f => fs.readFileSync(f)).concat(proof)); return { threat: null } }
   const protection = new Protection(scanner, () => {})
   protection.start()
   const check = async (data, folder = scratch()) => {
@@ -117,15 +94,16 @@ test('scans exactly what would be installed', async () => {
   const [first, result] = await check(zip(files))
   assert.deepEqual(result, { threat: null })
   assert.deepEqual(seen[0].slice(0, 2), [sample, Buffer.from('data')], 'the app itself, however the bundle around it lies')
-  assert.equal(seen[0].length, 3)
-  const [given, plain] = await Promise.all([sample, seen[0][2]].map(async data => {
+  assert.equal(seen[0].length, 4)
+  const [given, [zeros, ...plain]] = await Promise.all([sample, seen[0][2]].map(async data => {
     const source = await FileSource.open(save(data)), archive = await ZipArchive.open(source), all = []
     for (const name of archive.entries.keys()) all.push(await archive.data(name))
     assert.ok(await archive.isConsistent())
     await source.close()
     return all
   }))
-  assert.deepEqual(plain, given, 'the rewritten one holds the same')
+  assert.ok(zeros.length > 40_000 && zeros.every(byte => !byte), 'nothing from the app where file types are told apart')
+  assert.deepEqual(plain, [...given, seen[0][3]], 'the rewritten one holds the same, and the proof comes last')
   const [second] = await check(zip([files[0], { name: 'main.1.x.obb', data: Buffer.from('other') }]))
   assert.notEqual(first, second)
   assert.equal(seen.length, 2)
@@ -133,6 +111,7 @@ test('scans exactly what would be installed', async () => {
   const odd = Buffer.from(sample)
   odd.writeUInt16LE(odd.readUInt16LE(odd.indexOf('PK\x03\x04', 'latin1') + 8) ? 0 : 8, 8)
   assert.equal((await check(zip([{ name: 'base.apk', data: odd }])))[1], 'INCOMPLETE')
+  assert.notDeepEqual(seen[0][3], seen[1][3], 'a proof nobody can guess')
 })
 
 const message = (command, arg0, arg1, data = Buffer.alloc(0)) => {

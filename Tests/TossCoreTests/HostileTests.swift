@@ -142,12 +142,17 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
         let archive = try await ZipArchive(Blob(data: zip(files)))
         try await inFolder { folder in
             let file = folder.appending(path: "app.apk.plain")
-            try await archive.rewrite(to: file)
+            let proof = Data("proof".utf8)
+            try await archive.rewrite(to: file, proof: proof)
             let plain = try await ZipArchive(FileSource(file))
             #expect(try await plain.isConsistent())
             var held: Set<Data> = []
             for name in plain.entries.keys { held.insert(try await plain.data(name)!) }
-            #expect(held == Set(files.map(\.data)))
+            #expect(held == Set(files.map(\.data) + [Data(count: 1 << 17), proof]))
+            // Nothing from the app where file types are told apart, and the proof after everything else.
+            let data = try Data(contentsOf: file)
+            #expect(data.prefix(40_000).dropFirst(31).allSatisfy { $0 == 0 })
+            #expect(data.range(of: proof)!.lowerBound > data.range(of: app.data)!.lowerBound)
         }
     }
 
@@ -170,6 +175,17 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
         #expect(throws: ScanError.incomplete) {
             try MalwareScanner.verdict(status: 0, output: "LibClamAV Error: index_local_file_headers: Invalid offset\n/a: OK\n", files: ["/a"])
         }
+    }
+
+    @Test func `ClamAV has to prove it looked inside`() throws {
+        let proof = "/b: Toss.Read.UNOFFICIAL FOUND\n"
+        let ask = { (output: String) in try MalwareScanner.verdict(status: 1, output: output, files: ["/a"], copies: ["/b"]) }
+        #expect(try ask("/a: OK\n" + proof) == .clean)
+        #expect(try ask("/a: OK\n" + proof + "/b: Win.Test-1 FOUND\n") == .infected("Win.Test-1"))
+        #expect(throws: ScanError.incomplete) { try ask("/a: OK\n/b: OK\n") }
+        #expect(throws: ScanError.incomplete) { try ask("/a: OK\n" + proof + "/b: Heuristics.Encrypted.Zip FOUND\n") }
+        #expect(throws: ScanError.self) { try ask(proof) }
+        #expect(throws: ScanError.self) { try MalwareScanner.verdict(status: 0, output: "/a: OK\n/b: OK\n", files: ["/a"], copies: ["/b"]) }
     }
 
     @Test func `a file that vanished isn’t clean`() throws {

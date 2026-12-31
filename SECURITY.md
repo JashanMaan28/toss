@@ -9,7 +9,7 @@ Only the latest version gets fixes. Toss updates itself, so most people already 
 ## What Toss promises
 
 - **Updates are signed.** Each release has an `update.json` with the SHA-256 of every file, signed with ECDSA P-256. The public key is built into the apps. Files that don't match are never installed, and neither are older versions. The key is kept off GitHub.
-- **You install what was scanned.** With scanning on, Toss unpacks an app, scans the files it will send to your TV, and sends those same files. An app that changes after you approve it is scanned again.
+- **You install what was scanned.** With scanning on, Toss unpacks an app, scans the files it will send to your TV, and sends those same files. On computers, the scanner has to prove it looked inside each one. An app that changes after you approve it is scanned again.
 - **Toss asks when a TV moves.** If your TV shows up at another address, Toss doesn't connect until you confirm it.
 - **Your TV's approval stays with you.** The key that lets Toss talk to your TV never leaves your device.
 
