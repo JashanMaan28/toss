@@ -68,7 +68,7 @@ Still stuck? [Report a problem](https://github.com/JashanMaan28/toss/issues/new?
 
 Off until you turn it on in settings. Toss then checks each app and asks before it installs.
 
-- **Mac and Windows** download [ClamAV](https://www.clamav.net), about 250 MB. Files never leave your computer. Turning scanning off deletes it.
+- **Mac and Windows** download [ClamAV](https://www.clamav.net), about 250 MB on a Mac and 330 MB on Windows. Files never leave your computer. Turning scanning off deletes it.
 - **Android** looks apps up on [VirusTotal](https://www.virustotal.com) with your own free key. It sends a fingerprint, never the app.
 
 No scanner catches everything. Only install apps you trust and have the right to use.

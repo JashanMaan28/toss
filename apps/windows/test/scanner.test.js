@@ -31,7 +31,8 @@ function unreadable(data) {
 
 async function detects(scanner) {
   const folder = scratch(), bad = path.join(folder, 'ünïcode ✓.apk'), good = path.join(folder, 'good.apk')
-  fs.writeFileSync(bad, eicar)
+  // On its own, Defender would take it away before ClamAV gets to see it.
+  fs.writeFileSync(bad, zip([{ name: 'classes.dex', data: Buffer.from(eicar), method: 8 }]))
   fs.copyFileSync(new URL('sample.apk', import.meta.url), good)
   const [first, second] = await Promise.all([scanner.scan([good, bad]), scanner.scan([good, good])])
   assert.match(first.threat, /eicar/i)

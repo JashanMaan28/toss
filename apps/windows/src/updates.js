@@ -1,5 +1,5 @@
 // Keeps Toss up to date. New versions download quietly and go in when it quits.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,14 +12,22 @@ const HOURS = 3_600_000
 
 /**
  * The portable program is a wrapper that keeps its own file locked until Toss is gone, so something else has to swap it.
- * Both paths arrive as variables: nothing in a file name can become part of the command.
+ * Both paths arrive as variables: nothing in a file name can become part of the command. No quotes in here, SWAPPER adds them.
+ * If the old program is still marked as a download, the new one will be too. Starting it directly keeps Windows from asking again.
  */
 const SWAP = `
 for ($i = 0; $i -lt 240; $i++) {
-  try { [IO.File]::Replace($env:TOSS_NEW, $env:TOSS_FILE, [NullString]::Value); break } catch { Start-Sleep -Milliseconds 250 }
+  try { [IO.File]::Replace($env:TOSS_NEW, $env:TOSS_FILE, [NullString]::Value); break } catch { [Threading.Thread]::Sleep(250) }
 }
 [IO.File]::Delete($env:TOSS_NEW)
-if ($env:TOSS_RESTART) { [void][Diagnostics.Process]::Start($env:TOSS_FILE) }`
+if ($env:TOSS_RESTART) { [void][Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = $env:TOSS_FILE; UseShellExecute = $false }) }`
+/**
+ * PowerShell needs a console, so a detached one ends at once without a word. One that isn't detached is closed along with Toss,
+ * but whatever that one starts is not. So the first starts the second, out of sight, and Toss waits for it to do so.
+ */
+const SWAPPER = `[void][Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{
+  FileName = "$PSHOME\\powershell.exe"; Arguments = '-NoProfile -NonInteractive -Command ${SWAP}'; UseShellExecute = $false; CreateNoWindow = $true
+})`
 const POWERSHELL = path.join(process.env.SystemRoot ?? '', 'System32/WindowsPowerShell/v1.0/powershell.exe')
 
 const numbers = version => /^\d+\.\d+\.\d+$/.test(version ?? '') ? version.split('.').map(Number) : null
@@ -55,8 +63,8 @@ export class Updates {
   ready = null
 
   /** `app` is { kind: 'windows' | 'portable', file }. Without it nothing is ever checked, as when run from source. */
-  constructor({ version = '0.0.0', app = null, folder, isAutomatic = true, onChange = () => {}, base = `${HOME}/releases`, key = KEY, run = spawn } = {}) {
-    Object.assign(this, { version, app, folder, isAutomatic, onChange, base, key, run })
+  constructor({ version = '0.0.0', app = null, folder, isAutomatic = true, onChange = () => {}, base = `${HOME}/releases`, key = KEY, run = spawn, runSync = spawnSync } = {}) {
+    Object.assign(this, { version, app, folder, isAutomatic, onChange, base, key, run, runSync })
   }
 
   get view() { return { version: this.version, state: this.state, ready: this.ready, isAutomatic: this.isAutomatic } }
@@ -64,6 +72,8 @@ export class Updates {
 
   start() {
     if (!this.app) return
+    // 1.1.0 left one behind each time it closed.
+    if (this.app.kind === 'portable') fs.rm(`${this.app.file}.new`, { force: true }, () => {})
     if (this.isAutomatic) this.check()
     this.timer = setInterval(() => { if (this.isAutomatic) this.check() }, 6 * HOURS)
     this.timer.unref?.()
@@ -121,17 +131,17 @@ export class Updates {
     if (!this.staged) return false
     const { staged, app } = this
     this.staged = null
-    const go = (file, args, more) => this.run(file, args, { detached: true, stdio: 'ignore', ...more }).unref()
     if (app.kind === 'windows') {
       // The installer waits for Toss to close, and keeps its settings.
-      go(staged, ['--updated', '/S', ...(restart ? ['--force-run'] : [])])
+      this.run(staged, ['--updated', '/S', ...(restart ? ['--force-run'] : [])], { detached: true, stdio: 'ignore' }).unref()
       return true
     }
     // Next to the program, so the swap is a rename.
     const next = `${app.file}.new`
     try { fs.copyFileSync(staged, next) } catch { fs.rmSync(next, { force: true }); return false }
-    go(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SWAP],
-      { windowsHide: true, env: { ...process.env, TOSS_NEW: next, TOSS_FILE: app.file, TOSS_RESTART: restart ? '1' : '' } })
-    return true
+    const { status } = this.runSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', SWAPPER],
+      { stdio: 'ignore', windowsHide: true, timeout: 20_000, env: { ...process.env, TOSS_NEW: next, TOSS_FILE: app.file, TOSS_RESTART: restart ? '1' : '' } })
+    if (status !== 0) fs.rmSync(next, { force: true })
+    return status === 0
   }
 }

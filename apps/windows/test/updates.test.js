@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
@@ -34,11 +34,11 @@ function publish(version, { sum, signature } = {}) {
   files = { '/latest/download/update.json': data, '/latest/download/update.json.sig': signature ?? sign(data),
     [`/download/v${version}/Toss-Setup.exe`]: program, [`/download/v${version}/Toss-Portable.exe`]: program }
 }
-function make(kind = 'windows', run) {
+function make(kind = 'windows', status = 0) {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'toss-update-'))
-  const file = path.join(folder, "Töss 1 & 'x' $a.exe"), runs = []
+  const file = path.join(folder, "Töss テレビ 1 & 'x' $a %TEMP% !b^ [c] (d).exe"), runs = [], run = (...args) => { runs.push(args); return { status, unref() {} } }
   fs.writeFileSync(file, 'old')
-  const updates = new Updates({ version: '1.1.0', app: { kind, file }, folder: path.join(folder, 'updates'), base, key, run: run ?? ((...args) => { runs.push(args); return { unref() {} } }) })
+  const updates = new Updates({ version: '1.1.0', app: { kind, file }, folder: path.join(folder, 'updates'), base, key, run, runSync: run })
   return { updates, file, runs }
 }
 
@@ -81,19 +81,37 @@ test('a portable copy is swapped once it’s closed', async () => {
   assert.deepEqual([env.TOSS_NEW, env.TOSS_FILE, env.TOSS_RESTART], [`${file}.new`, file, '1'])
 })
 
-test('the swap waits for the file to be let go', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+test('a swap that can’t start leaves everything as it was', async () => {
   publish('1.2.0')
-  const { updates, file } = make('portable', spawn)
+  const { updates, file } = make('portable', 1)
+  await updates.check()
+  assert.equal(updates.install(), false)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old')
+  assert.ok(!fs.existsSync(`${file}.new`))
+})
+
+/** Leaves the way Toss does. Windows closes most of what a program started along with it. */
+const LEAVE = `
+import { Updates } from ${JSON.stringify(new URL('../src/updates.js', import.meta.url))}
+const updates = new Updates({ app: { kind: 'portable', file: process.env.HELD } })
+updates.staged = process.env.STAGED
+process.exit(updates.install() ? 0 : 1)`
+
+test('the swap waits for the file to be let go', { skip: process.platform !== 'win32' }, async () => {
+  publish('1.2.0')
+  const { updates, file } = make('portable'), env = { ...process.env, HELD: file }
   await updates.check()
   // Only the owner can hold a file the way a running program does.
-  const holder = spawn('powershell.exe', ['-NoProfile', '-Command', '$f = [IO.File]::Open($env:HELD, "Open", "Read", "Read"); "held"; [void][Console]::In.ReadLine(); $f.Close()'], { env: { ...process.env, HELD: file } })
-  await once(holder.stdout, 'data')
-  assert.ok(updates.install())
-  await new Promise(resolve => setTimeout(resolve, 5000))
-  assert.equal(fs.readFileSync(file, 'utf8'), 'old')
-  holder.stdin.end('\n')
-  while (!fs.readFileSync(file).equals(program)) await new Promise(resolve => setTimeout(resolve, 200))
-  while (fs.existsSync(`${file}.new`)) await new Promise(resolve => setTimeout(resolve, 200))
+  const holder = spawn('powershell.exe', ['-NoProfile', '-Command', '$f = [IO.File]::Open($env:HELD, "Open", "Read", "Read"); "held"; [void][Console]::In.ReadLine(); $f.Close()'], { env })
+  try {
+    await once(holder.stdout, 'data')
+    assert.equal(spawnSync(process.execPath, ['--input-type=module', '--eval', LEAVE], { env: { ...env, STAGED: updates.staged } }).status, 0)
+    await new Promise(resolve => setTimeout(resolve, 5000))
+    assert.equal(fs.readFileSync(file, 'utf8'), 'old')
+  } finally { holder.stdin.end('\n') }
+  const end = Date.now() + 20_000, isSwapped = () => !fs.existsSync(`${file}.new`) && fs.readFileSync(file).equals(program)
+  while (!isSwapped() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 200))
+  assert.ok(isSwapped(), 'never swapped')
 })
 
 test('nothing bad or old is ever installed', async () => {
