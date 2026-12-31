@@ -176,6 +176,7 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
         #expect(homes.moved(TV(id: "Den", name: "Den")) == nil)
         #expect(homes.arrange([other]).map(\.id) == ["Den (192.0.2.66)"])
         #expect(homes.moved(other) != nil)
+        #expect(Homes().arrange([other], besides: ["Den"]).map(\.id) == ["Den (192.0.2.66)"])
     }
 
     @Test func `new TVs aren’t in the way`() {

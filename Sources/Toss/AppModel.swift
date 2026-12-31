@@ -166,10 +166,10 @@ final class AppModel {
            devices.contains(where: { $0.state == .ready && $0.serial.hasPrefix("\(home):") }) {
             list.append(TV(id: id, name: selected?.host == home ? selected!.name : id, host: home, kind: selected?.kind ?? .unknown))
         }
-        list = homes.arrange(list)
+        list = homes.arrange(list, besides: devices.map(\.serial))
         let known = list
         list += devices.filter { d in !known.contains { matches(d, $0) } }.map { device in
-            tvs.first { $0.id == device.serial } ?? TV(id: device.serial, name: device.serial)
+            tvs.first { $0.id == device.serial && $0.host == nil } ?? TV(id: device.serial, name: device.serial)
         }
         if list != tvs { tvs = list }
         guard let tv = selected else {

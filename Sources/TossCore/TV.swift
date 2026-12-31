@@ -41,9 +41,9 @@ public struct Homes: Sendable, Equatable {
     }
 
     /// Any device can use any name. Ones with the same name stay apart, and the one that was chosen keeps it.
-    public func arrange(_ tvs: [TV]) -> [TV] {
+    public func arrange(_ tvs: [TV], besides serials: some Sequence<String> = []) -> [TV] {
         let isHome = { (tv: TV) in tv.host != nil && places[tv.id] == tv.host }
-        var taken: Set<String> = []
+        var taken = Set(serials)
         return (tvs.filter(isHome) + tvs.filter { !isHome($0) }).map { tv in
             var tv = tv
             if !isHome(tv), let host = tv.host, case let other = "\(tv.id) (\(host))",
