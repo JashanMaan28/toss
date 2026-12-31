@@ -6,6 +6,8 @@
 
 Drop an app. It's on your TV.
 
+[Website](https://jashanmaan28.github.io/toss/)
+
 [![CI](https://github.com/JashanMaan28/toss/actions/workflows/ci.yml/badge.svg)](https://github.com/JashanMaan28/toss/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/JashanMaan28/toss)](https://github.com/JashanMaan28/toss/releases/latest)
 [![MIT license](https://img.shields.io/github/license/JashanMaan28/toss)](LICENSE)

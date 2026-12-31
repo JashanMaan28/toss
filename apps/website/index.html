@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Toss: put Android apps on your TV</title>
+<meta name="description" content="Toss installs Android apps on Android TV, Google TV and Fire TV from a Mac, a Windows PC or an Android phone. Free, with nothing to install on the TV.">
+<link rel="canonical" href="https://jashanmaan28.github.io/toss/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#dde4e8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b2631">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Toss">
+<meta property="og:title" content="Drop an app. It’s on your TV.">
+<meta property="og:description" content="Install Android apps on your TV from a Mac, a Windows PC or an Android phone. Free and open source.">
+<meta property="og:url" content="https://jashanmaan28.github.io/toss/">
+<meta property="og:image" content="https://jashanmaan28.github.io/toss/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An app in mid-throw, on its way from a shelf to a TV">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="TossSans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="toss.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Toss",
+  "description": "Installs Android apps on Android TV, Google TV and Fire TV from a Mac, a Windows PC or an Android phone.",
+  "url": "https://jashanmaan28.github.io/toss/",
+  "image": "https://jashanmaan28.github.io/toss/og.jpg",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS 26, Windows 10, Windows 11, Android 8",
+  "license": "https://github.com/JashanMaan28/toss/blob/main/LICENSE",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#download">Skip to downloads</a>
+
+<div class="room" id="room" data-on="idle">
+  <header class="top">
+    <a class="brand" href="./" aria-label="Toss, home"><img src="favicon.svg" width="32" height="32" alt="">Toss</a>
+    <nav aria-label="Main">
+      <a href="#download">Download</a>
+      <a href="#help">Help</a>
+      <a href="https://github.com/JashanMaan28/toss">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="wall" aria-labelledby="title">
+      <div class="lights"><i></i></div>
+      <div class="set">
+        <div class="tv">
+          <i class="feet"></i>
+          <div class="screen">
+            <div class="lights"><i></i></div>
+            <div class="slot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+            <div class="page cue"><p class="title">Toss an app</p><p>Flick one up, or tap it.</p></div>
+            <noscript><img class="splash" src="art/paper-birds.svg" alt=""></noscript>
+          </div>
+        </div>
+        <div class="pitch">
+          <h1 id="title">Drop an app. <span>It’s on your TV.</span></h1>
+          <p>Toss installs Android apps on your TV from a Mac, a Windows PC or an Android phone.</p>
+          <p class="actions"><a class="button main" id="get" href="#download">Download</a> <span id="needs">Free and open source</span></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="shelf" aria-label="Try it">
+      <div class="lights"><i></i></div>
+      <p class="hint" id="hint">Throw one at the TV, or <span class="click">click</span><span class="tap">tap</span> it</p>
+      <ul class="apps" id="apps" aria-labelledby="hint">
+        <li data-app="paper-birds" data-tint="#ff7a4d" data-size="38.2"><img src="art/paper-birds.svg" width="640" height="360" alt=""><span>Paper Birds</span></li>
+        <li data-app="night-ferry" data-tint="#4d8dff" data-size="61.7"><img src="art/night-ferry.svg" width="640" height="360" alt=""><span>Night Ferry</span></li>
+        <li data-app="glasshouse" data-tint="#4fc47d" data-size="27.4"><img src="art/glasshouse.svg" width="640" height="360" alt=""><span>Glasshouse</span></li>
+        <li data-app="sunday-radio" data-tint="#ff6f98" data-size="19.6"><img src="art/sunday-radio.svg" width="640" height="360" alt=""><span>Sunday Radio</span></li>
+        <li data-app="ninepins" data-tint="#ffc136" data-size="44.9"><img src="art/ninepins.svg" width="640" height="360" alt=""><span>Ninepins</span></li>
+        <li data-app="marble-run" data-tint="#2cc4b4" data-size="53.1"><img src="art/marble-run.svg" width="640" height="360" alt=""><span>Marble Run</span></li>
+      </ul>
+      <p class="hidden" role="status" id="status"></p>
+    </section>
+
+    <section class="part" id="download" aria-labelledby="download-title">
+      <div class="lead">
+        <h2 id="download-title">Get Toss</h2>
+        <p>It isn’t in a store, so your device asks once before it opens.</p>
+      </div>
+      <ul class="systems" id="systems">
+        <li data-system="mac">
+          <h3>Mac</h3>
+          <p class="needs">macOS 26, Apple silicon</p>
+          <p class="first">Open Toss, then choose <b>Open Anyway</b> in System Settings, Privacy &amp; Security.</p>
+          <p class="get"><a class="button" href="https://github.com/JashanMaan28/toss/releases/latest/download/Toss.dmg">Download<span class="hidden"> for Mac</span></a></p>
+        </li>
+        <li data-system="windows">
+          <h3>Windows</h3>
+          <p class="needs">Windows 10 or 11, 64-bit</p>
+          <p class="first">Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+          <p class="get"><a class="button" href="https://github.com/JashanMaan28/toss/releases/latest/download/Toss-Setup.exe">Download<span class="hidden"> for Windows</span></a> <a href="https://github.com/JashanMaan28/toss/releases/latest/download/Toss-Portable.exe">Portable version</a></p>
+        </li>
+        <li data-system="android">
+          <h3>Android</h3>
+          <p class="needs">Android 8 or newer</p>
+          <p class="first">Let your browser or file app install unknown apps.</p>
+          <p class="get"><a class="button" href="https://github.com/JashanMaan28/toss/releases/latest/download/Toss.apk">Download<span class="hidden"> for Android</span></a></p>
+        </li>
+      </ul>
+      <p class="after">After that, Toss updates itself. <a href="https://github.com/JashanMaan28/toss/blob/main/CHANGELOG.md">See what’s new</a></p>
+    </section>
+
+    <section class="how" aria-labelledby="how-title">
+      <div class="lights"><i></i></div>
+      <h2 id="how-title">How it works</h2>
+      <ol class="steps">
+        <li>
+          <div class="tv" aria-hidden="true">
+            <i class="feet"></i>
+            <div class="screen"><div class="lights"><i></i></div>
+              <div class="page"><p class="title">What’s your TV?</p><p class="row"><b class="fake main">Fire TV</b><b class="fake main">Google TV</b></p></div>
+            </div>
+          </div>
+          <div class="text"><h3>Pick your kind of TV</h3><p>Toss shows you how to turn on debugging. You do it once.</p></div>
+        </li>
+        <li>
+          <div class="tv" aria-hidden="true">
+            <i class="feet"></i>
+            <div class="screen"><div class="lights"><i></i></div>
+              <div class="page"><p class="title">Allow debugging?</p><p class="row tick"><svg viewBox="0 0 24 24"><path d="m5 13 4.5 4.5L19 7"/></svg>Always allow</p><p class="row"><b class="fake main">Allow</b><b class="fake">Cancel</b></p></div>
+            </div>
+          </div>
+          <div class="text"><h3>Choose your TV</h3><p>It asks if that’s OK. Tick <b>Always allow</b>.</p></div>
+        </li>
+        <li>
+          <div class="tv" aria-hidden="true">
+            <i class="feet"></i>
+            <div class="screen"><img class="splash" id="echo" src="art/paper-birds.svg" width="640" height="360" alt="" loading="lazy">
+              <div class="page"><p class="title" id="echo-name">Paper Birds
+is on your TV</p></div>
+            </div>
+          </div>
+          <div class="text"><h3>Drop an app</h3><p>An APK, XAPK, APKS or APKM file. On a phone, flick an app up to the TV.</p></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="works" aria-labelledby="works-title">
+      <div class="lights"><i></i></div>
+      <div class="words">
+        <h2 id="works-title">Android&nbsp;TV, Google&nbsp;TV and Fire&nbsp;TV</h2>
+        <p>TVs, boxes and sticks. There’s nothing to install on them.</p>
+        <p>Newer Fire TV Sticks with Vega OS can’t run Android apps, so Toss doesn’t work there.</p>
+      </div>
+      <div class="devices">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="mac-dark.webp">
+          <img class="window" src="mac.webp" width="1600" height="1157" alt="Toss on a Mac, sending an app to a TV in the living room" loading="lazy">
+        </picture>
+        <img class="phone" src="phone.webp" width="461" height="1000" alt="Toss on a phone, with apps ready to flick up to the TV" loading="lazy">
+      </div>
+    </section>
+
+    <section class="part pair" aria-label="Privacy and safety">
+      <div class="lights"><i></i></div>
+      <div>
+        <h2>No accounts, ads or tracking</h2>
+        <p>Toss talks to your TV, and to GitHub for updates. The Mac app also gets ADB from Google if you don’t have it.</p>
+        <p>While debugging is on, devices your TV has approved can control it. Turn it off when you don’t need it.</p>
+        <p>This page has no cookies or analytics either.</p>
+      </div>
+      <div>
+        <h2>Malware scanning, if you want it</h2>
+        <p>Off until you turn it on. Toss then checks each app and asks before it installs.</p>
+        <dl>
+          <dt>Mac and Windows</dt>
+          <dd>Downloads <a href="https://www.clamav.net">ClamAV</a>, about 250 MB. Files never leave your computer.</dd>
+          <dt>Android</dt>
+          <dd>Looks apps up on <a href="https://www.virustotal.com">VirusTotal</a> with your own free key. It sends a fingerprint, never the app.</dd>
+        </dl>
+        <p>No scanner catches everything. Only install apps you trust and have the right to use.</p>
+      </div>
+    </section>
+
+    <section class="part help" id="help" aria-labelledby="help-title">
+      <div class="lead">
+        <h2 id="help-title">If something’s wrong</h2>
+        <p>Choose <b>Not working?</b> in the app. Toss finds the broken step and tells you the fix.</p>
+        <p><a href="https://github.com/JashanMaan28/toss/issues/new?template=bug.yml">Report a problem</a></p>
+      </div>
+      <dl>
+        <dt>Your TV isn’t listed</dt>
+        <dd>Use the same Wi-Fi, turn off any VPN, or enter the TV’s IP address.</dd>
+        <dt>Your TV never asks for approval</dt>
+        <dd>Restart it, then try again.</dd>
+        <dt>Your TV only offers wireless debugging with a code</dt>
+        <dd>Use the Mac app.</dd>
+      </dl>
+    </section>
+  </main>
+</div>
+
+<footer class="part end">
+  <ul>
+    <li><a href="https://github.com/JashanMaan28/toss">Source on GitHub</a></li>
+    <li><a href="https://github.com/JashanMaan28/toss/blob/main/CONTRIBUTING.md">Contribute</a></li>
+    <li><a href="https://github.com/JashanMaan28/toss/blob/main/SECURITY.md">Security</a></li>
+    <li><a href="https://github.com/JashanMaan28/toss/blob/main/LICENSE">MIT license</a></li>
+  </ul>
+  <p>Toss isn’t affiliated with Amazon or Google. Fire TV is a trademark of Amazon. Android TV and Google TV are trademarks of Google. The apps on this page are made up.</p>
+</footer>
+</body>
+</html>

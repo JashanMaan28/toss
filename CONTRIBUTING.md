@@ -20,6 +20,7 @@ The three apps share no code, but they share their behavior and wording. If you 
 scripts/mac.sh                                         # Mac: Xcode 26 or newer
 cd apps/windows && npm ci && npm start                 # Windows: Node 22 or newer, also starts on a Mac
 cd apps/android && ./gradlew installDebug              # Android: JDK 17 or newer and the Android SDK
+python3 -m http.server -d apps/website                 # Website: open http://localhost:8000
 ```
 
 Releases of the Windows app are built with `npm run dist`, on Windows.

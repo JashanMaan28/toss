@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+<defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#0e1f52"/><stop offset="1" stop-color="#3e7be0"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="#2b5cc0"/><stop offset="1" stop-color="#0c1c4a"/></linearGradient></defs>
+<path fill="url(#a)" d="M0 0h640v360H0z"/><g fill="#cfe0ff"><circle cx="60" cy="52" r="1.6"/><circle cx="130" cy="104" r="1.2"/><circle cx="188" cy="38" r="2"/><circle cx="262" cy="88" r="1.3"/><circle cx="310" cy="44" r="1.6"/><circle cx="420" cy="30" r="1.3"/><circle cx="604" cy="60" r="1.8"/><circle cx="560" cy="120" r="1.2"/><circle cx="36" cy="140" r="1.2"/><circle cx="224" cy="140" r="1.4"/></g>
+<path fill="#f4f0dc" d="M548 54a42 42 0 1 1-40 55 37 37 0 0 0 40-55z"/>
+<path fill="#1c3f94" d="m0 236 70-34 60 18 84-44 96 50 90-22 100 30 140-36v60H0z"/>
+<path fill="url(#b)" d="M0 244h640v116H0z"/>
+<path fill="#e9eefb" d="M398 128h26v34h-26z"/><path fill="#ff6d4d" d="M398 134h26v12h-26z"/>
+<path fill="#c9d6f5" d="M372 156h128v28H372z"/><path fill="#f7f9ff" d="M328 184h212v32H328z"/>
+<path fill="#ff6d4d" d="M300 214h272l-26 34H322z"/><path fill="#d94c37" d="M311 230h249l-14 18H322z"/>
+<g fill="#ffd666"><path d="M342 196h16v14h-16z"/><path d="M370 196h16v14h-16z"/><path d="M398 196h16v14h-16z"/><path d="M426 196h16v14h-16z"/><path d="M454 196h16v14h-16z"/><path d="M482 196h16v14h-16z"/><path d="M510 196h16v14h-16z"/><path d="M384 164h14v12h-14z"/><path d="M408 164h14v12h-14z"/><path d="M432 164h14v12h-14z"/><path d="M456 164h14v12h-14z"/><path d="M480 164h14v12h-14z"/></g><g fill="#ffd666" opacity=".75"><path d="M338 262h26v3h-26zM344 276h16v3h-16z"/><path d="M372 270h18v3h-18zM378 306h11v3h-11z"/><path d="M400 278h30v3h-30zM406 300h18v3h-18z"/><path d="M436 266h20v3h-20zM442 294h12v3h-12z"/><path d="M462 274h28v3h-28zM468 288h17v3h-17z"/><path d="M498 262h22v3h-22zM504 282h13v3h-13z"/></g>
+<g fill="#7fa9f2" opacity=".45"><path d="M40 278h120v3H40zM96 306h180v3H96zM20 336h90v3H20zM560 290h64v3h-64zM520 326h96v3h-96zM250 262h40v3h-40z"/></g>
+</svg>
