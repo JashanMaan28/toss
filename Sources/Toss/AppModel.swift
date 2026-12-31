@@ -151,7 +151,7 @@ final class AppModel {
     private func matches(_ device: ADBDevice, _ tv: TV) -> Bool {
         guard let host = tv.host else { return device.serial == tv.id }
         if device.serial.hasPrefix("\(host):") { return true }
-        return discovery.wireless.contains { $0.host == host && device.serial.hasPrefix($0.name) }
+        return discovery.wireless.contains { $0.host == host && device.serial.hasPrefix("\($0.name)._adb-tls-connect.") }
     }
 
     private func refreshLink() async {
@@ -316,7 +316,7 @@ final class AppModel {
         answer = nil
         knocking = Task {
             while !Task.isCancelled {
-                if let host = selected?.host {
+                if let host = selected?.host, homes.moved(selected) == nil {
                     let new = await ADB.knock(host, port: 5555)
                     guard !Task.isCancelled else { return }
                     withAnimation(Motion.swap) { answer = new }

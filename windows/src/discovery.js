@@ -131,7 +131,13 @@ export class Discovery {
     try {
       const url = new URL(location)
       if (url.hostname !== host) return
-      const body = await (await fetch(url, { signal: AbortSignal.timeout(3000) })).text()
+      // Only from the device itself, so nothing can send Toss anywhere else, and only as much as a description needs.
+      const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error' }), decoder = new TextDecoder()
+      let body = ''
+      for await (const chunk of response.body) {
+        body += decoder.decode(chunk, { stream: true })
+        if (body.length > 1 << 16) return
+      }
       const field = tag => new RegExp(`<${tag}>([^<]{1,80})`).exec(body)?.[1]
         .replace(/&(amp|apos|quot|lt|gt);/g, (_, e) => ({ amp: '&', apos: "'", quot: '"', lt: '<', gt: '>' })[e])
       const name = field('friendlyName')

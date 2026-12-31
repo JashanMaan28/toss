@@ -1,6 +1,8 @@
 // Files, TVs and networks that mean harm. Each of these got through once.
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,7 +35,7 @@ function zip(files) {
       return h
     }
     const inIndex = header(0x02014b50, 46, listed)
-    inIndex.writeUInt32LE(at, 42)
+    inIndex.writeUInt32LE(listed.at ?? at, 42)
     index.push(inIndex, Buffer.from(name))
     parts.push(header(0x04034b50, 30, local), Buffer.from(name), raw)
     at += 30 + Buffer.byteLength(name) + raw.length
@@ -96,6 +98,11 @@ test('notices when a ZIP says two different things', async () => {
   }
   assert.equal(await check(zip([...file(), ...file()])), false, 'the same name twice')
   assert.equal(await check(Buffer.concat([zip(file()), Buffer.from('more')])), false, 'something after the end')
+  const big = 0xffffffff
+  assert.equal(await check(zip([{ name: 'a', data: Buffer.from('a'), local: { packed: big, size: big }, index: { packed: big, size: big } }])), false, 'sizes kept elsewhere')
+  const inside = zip([{ name: 'b', data: Buffer.from('b') }]).subarray(0, 32)
+  assert.equal(await check(zip([{ name: 'a', data: inside }, { name: 'b', data: Buffer.from('b'), index: { at: 31 } }])), false, 'one inside another')
+  assert.equal(await check(zip([{ name: 'a', data: inside, index: { at: 31 } }])), false, 'something before the first')
 })
 
 test('scans exactly what would be installed', async () => {
@@ -109,7 +116,16 @@ test('scans exactly what would be installed', async () => {
   }
   const [first, result] = await check(zip(files))
   assert.deepEqual(result, { threat: null })
-  assert.deepEqual(seen, [[sample, Buffer.from('data')]], 'the app itself, however the bundle around it lies')
+  assert.deepEqual(seen[0].slice(0, 2), [sample, Buffer.from('data')], 'the app itself, however the bundle around it lies')
+  assert.equal(seen[0].length, 3)
+  const [given, plain] = await Promise.all([sample, seen[0][2]].map(async data => {
+    const source = await FileSource.open(save(data)), archive = await ZipArchive.open(source), all = []
+    for (const name of archive.entries.keys()) all.push(await archive.data(name))
+    assert.ok(await archive.isConsistent())
+    await source.close()
+    return all
+  }))
+  assert.deepEqual(plain, given, 'the rewritten one holds the same')
   const [second] = await check(zip([files[0], { name: 'main.1.x.obb', data: Buffer.from('other') }]))
   assert.notEqual(first, second)
   assert.equal(seen.length, 2)
@@ -124,6 +140,27 @@ const message = (command, arg0, arg1, data = Buffer.alloc(0)) => {
   h.write(command, 0, 'latin1'); h.writeUInt32LE(arg0, 4); h.writeUInt32LE(arg1, 8); h.writeUInt32LE(data.length, 12); h.writeUInt32LE((h.readUInt32LE(0) ^ 0xffffffff) >>> 0, 20)
   return Buffer.concat([h, data])
 }
+test('a device can’t send Toss to another address, or keep it reading', { timeout: 10_000 }, async () => {
+  let isAsked = false
+  const inside = http.createServer((_, reply) => { isAsked = true; reply.end('<friendlyName>Fire TV</friendlyName>') }).listen(0, '127.0.0.1')
+  await once(inside, 'listening')
+  const answers = {
+    '/away': reply => reply.writeHead(302, { location: `http://127.0.0.1:${inside.address().port}/` }).end(),
+    '/long': reply => reply.end('<friendlyName>Fire TV</friendlyName>' + 'x'.repeat(1 << 20)),
+    '/good': reply => reply.end('<friendlyName>Fire TV</friendlyName>'),
+  }
+  const device = http.createServer((ask, reply) => answers[ask.url](reply)).listen(0, '127.0.0.1')
+  await once(device, 'listening')
+  const discovery = new Discovery(() => {}), found = []
+  for (const path of Object.keys(answers)) {
+    await discovery.receiveDial(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${device.address().port}${path}\r\n\r\n`, '127.0.0.1')
+    found.push(discovery.found.size)
+  }
+  assert.deepEqual(found, [0, 0, 1])
+  assert.equal(isAsked, false)
+  for (const server of [inside, device]) { server.closeAllConnections(); server.close() }
+})
+
 test('a TV that never stops talking is dropped', { timeout: 20_000 }, async () => {
   for (const size of [1 << 20, 0]) {
     const flood = message('WRTE', 7, 1, Buffer.alloc(size, 0x41))

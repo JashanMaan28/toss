@@ -67,6 +67,10 @@ private let environment = ProcessInfo.processInfo.environment
         try data.write(to: locked)
         await #expect(throws: ScanError.incomplete) { try await scanner.scan([locked]) }
 
+        // The way the app does it.
+        let package = try await AppPackage.open(files.appending(path: "clean.apk"))
+        #expect(try await scanner.scan(package) == .clean)
+
         scanner.remove()
         #expect(!FileManager.default.fileExists(atPath: scanner.folder.path))
     }

@@ -17,7 +17,7 @@ private struct Blob: ByteSource {
 }
 
 /// What one of a ZIP's two descriptions of a file says. Whatever is left out is told truthfully.
-private struct Says { var method: Int?, flags = 0, packed: Int?, size: Int? }
+private struct Says { var method: Int?, flags = 0, packed: Int?, size: Int?, at: Int? }
 private struct Item { let name: String, data: Data; var isPacked = false, local = Says(), index = Says() }
 
 private func deflate(_ data: Data) throws -> Data {
@@ -35,7 +35,7 @@ private func zip(_ items: [Item]) throws -> Data {
         let header = { (says: Says) in
             shorts(20, says.flags, says.method ?? (item.isPacked ? 8 : 0), 0, 0x21) + words(0, says.packed ?? raw.count, says.size ?? item.data.count) + shorts(name.count, 0)
         }
-        index += words(0x0201_4b50) + shorts(20) + header(item.index) + shorts(0, 0, 0) + words(0, body.count) + name
+        index += words(0x0201_4b50) + shorts(20) + header(item.index) + shorts(0, 0, 0) + words(0, item.index.at ?? body.count) + name
         body += words(0x0403_4b50) + header(item.local) + name + raw
     }
     return body + index + words(0x0605_4b50) + shorts(0, 0, items.count, items.count) + words(index.count, body.count) + shorts(0)
@@ -129,6 +129,26 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
     @Test func `repeats and leftovers are noticed`() async throws {
         #expect(try await !ZipArchive(Blob(data: zip([app, app]))).isConsistent())
         #expect(try await !ZipArchive(Blob(data: zip([app]) + Data("more".utf8))).isConsistent())
+        let elsewhere = Says(packed: 0xffff_ffff, size: 0xffff_ffff)
+        #expect(try await !ZipArchive(Blob(data: zip([Item(name: "a", data: Data([1]), local: elsewhere, index: elsewhere)]))).isConsistent())
+        // One file inside another, and something before the first.
+        let inside = try zip([Item(name: "b", data: Data([1]))]).prefix(32)
+        #expect(try await !ZipArchive(Blob(data: zip([Item(name: "a", data: inside), Item(name: "b", data: Data([1]), index: Says(at: 31))]))).isConsistent())
+        #expect(try await !ZipArchive(Blob(data: zip([Item(name: "a", data: inside, index: Says(at: 31))]))).isConsistent())
+    }
+
+    @Test func `the plain copy for the scanner holds the same`() async throws {
+        let files = [app, Item(name: "a", data: Data(repeating: 97, count: 5000), isPacked: true), Item(name: "empty", data: Data())]
+        let archive = try await ZipArchive(Blob(data: zip(files)))
+        try await inFolder { folder in
+            let file = folder.appending(path: "app.apk.plain")
+            try await archive.rewrite(to: file)
+            let plain = try await ZipArchive(FileSource(file))
+            #expect(try await plain.isConsistent())
+            var held: Set<Data> = []
+            for name in plain.entries.keys { held.insert(try await plain.data(name)!) }
+            #expect(held == Set(files.map(\.data)))
+        }
     }
 
     @Test func `what’s scanned is what’s installed, however the bundle around it lies`() async throws {
@@ -143,6 +163,12 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
             first.removeScratch()
             let second = try await AppPackage.open(bundle("other"), unpackingInto: folder)
             #expect(try await second.fingerprint() != mark)
+        }
+    }
+
+    @Test func `an error isn’t clean, even when ClamAV says OK`() {
+        #expect(throws: ScanError.incomplete) {
+            try MalwareScanner.verdict(status: 0, output: "LibClamAV Error: index_local_file_headers: Invalid offset\n/a: OK\n", files: ["/a"])
         }
     }
 

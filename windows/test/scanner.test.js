@@ -5,11 +5,28 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { openPackage } from '../src/package.js'
+import { Protection } from '../src/protection.js'
 import { Scanner, unpack } from '../src/scanner.js'
+import { FileSource } from '../src/zip.js'
 
 const { TOSS_TEST_CLAMAV: clam, TOSS_TEST_SCANNER: full, TOSS_TEST_WINDOWS_ZIP: zip } = process.env
 const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'toss-scan-'))
 const eicar = ['X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR', '-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'].join('')
+
+/** ClamAV can't read an app whose sizes are kept in an extra field, but calls it OK. Android runs it. */
+function unreadable(data) {
+  const name = Buffer.from('classes.dex'), extra = Buffer.alloc(20), header = (signature, size) => {
+    const h = Buffer.alloc(size), shift = size === 46 ? 2 : 0
+    h.writeUInt32LE(signature, 0); h.writeUInt16LE(45, 4 + shift); h.writeUInt32LE(0xffffffff, 18 + shift); h.writeUInt32LE(0xffffffff, 22 + shift)
+    h.writeUInt16LE(name.length, 26 + shift); h.writeUInt16LE(extra.length, 28 + shift)
+    return Buffer.concat([h, name, extra])
+  }
+  extra.writeUInt16LE(1, 0); extra.writeUInt16LE(16, 2); extra.writeUInt32LE(data.length, 4); extra.writeUInt32LE(data.length, 12)
+  const local = Buffer.concat([header(0x04034b50, 30), data]), index = header(0x02014b50, 46), end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(index.length, 12); end.writeUInt32LE(local.length, 16)
+  return Buffer.concat([local, index, end])
+}
 
 async function detects(scanner) {
   const folder = scratch(), bad = path.join(folder, 'ünïcode ✓.apk'), good = path.join(folder, 'good.apk')
@@ -18,6 +35,16 @@ async function detects(scanner) {
   const [first, second] = await Promise.all([scanner.scan([good, bad]), scanner.scan([good, good])])
   assert.match(first.threat, /eicar/i)
   assert.equal(second.threat, null)
+  // The way the app does it.
+  const protection = new Protection(scanner, () => {}), app = await openPackage(good, { folder })
+  protection.state = 'ready'
+  assert.deepEqual(await protection.check(app, 'any', new AbortController().signal), { threat: null })
+  await app.close()
+  const odd = path.join(folder, 'odd.apk')
+  fs.writeFileSync(odd, unreadable(Buffer.from(eicar)))
+  const source = await FileSource.open(odd)
+  await assert.rejects(protection.check({ parts: [{ source }], dataFiles: [] }, 'odd', new AbortController().signal), { code: 'INCOMPLETE' })
+  await source.close()
   assert.ok(!fs.readdirSync(scanner.folder).some(name => name.startsWith('scan-')))
 }
 

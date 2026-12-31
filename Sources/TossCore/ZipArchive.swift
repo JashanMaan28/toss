@@ -8,6 +8,7 @@ public struct ZipArchive: Sendable {
         public let name: String
         let method: Int
         let flags: Int
+        let checksum: Int
         let packedSize: Int
         public let size: Int
         let headerOffset: Int
@@ -38,13 +39,14 @@ public struct ZipArchive: Sendable {
             let nameLength = directory.u16(p + 28)
             let name = String(decoding: directory.slice(p + 46, nameLength), as: UTF8.self)
             found[name] = Entry(
-                name: name, method: directory.u16(p + 10), flags: directory.u16(p + 8), packedSize: directory.u32(p + 20),
-                size: directory.u32(p + 24), headerOffset: directory.u32(p + 42))
+                name: name, method: directory.u16(p + 10), flags: directory.u16(p + 8), checksum: directory.u32(p + 16),
+                packedSize: directory.u32(p + 20), size: directory.u32(p + 24), headerOffset: directory.u32(p + 42))
             p += 46 + nameLength + directory.u16(p + 30) + directory.u16(p + 32)
         }
         entries = found
         let at = source.size - tailSize + end
         isTidy = p == length && start + length == at && at + 22 + tail.u16(end + 20) == source.size && found.count == count
+            && tail.u16(end + 10) == count
     }
 
     /// A ZIP describes every file twice: in the index, and right before its data. Android goes by the index and a malware
@@ -52,10 +54,13 @@ public struct ZipArchive: Sendable {
     func isConsistent() async throws -> Bool {
         guard isTidy else { return false }
         let strange = 0x2041 // Encrypted, strongly encrypted, or with parts of the header hidden.
-        var window = Bytes(Data()), from = 0
+        let elsewhere = 0xffff_ffff // The real number is in an extra field, which not every reader looks at.
+        var window = Bytes(Data()), from = 0, free = 0
         for entry in entries.values.sorted(by: { $0.headerOffset < $1.headerOffset }) {
             try Task.checkCancellation()
-            guard entry.headerOffset + 30 <= source.size else { return false }
+            guard ![entry.packedSize, entry.size, entry.headerOffset].contains(elsewhere), entry.headerOffset + 30 <= source.size else { return false }
+            // One after the other, from the first byte on.
+            guard free == 0 ? entry.headerOffset == 0 : entry.headerOffset >= free else { return false }
             if entry.headerOffset < from || entry.headerOffset + 30 > from + window.count {
                 from = entry.headerOffset
                 window = Bytes(try await source.read(from, min(1 << 16, source.size - from)))
@@ -66,8 +71,38 @@ public struct ZipArchive: Sendable {
             // Sizes may also come after the data. Then they're left at zero here.
             let isLater = flags & 8 != 0 && packed == 0 && size == 0
             guard isLater || (packed == entry.packedSize && size == entry.size) else { return false }
+            free = entry.headerOffset + 30 + window.u16(h + 26) + window.u16(h + 28) + entry.packedSize
+            guard free <= source.size else { return false }
         }
         return true
+    }
+
+    /// The same contents in the plainest possible ZIP, so a scanner can't read it any other way than Android does.
+    func rewrite(to url: URL) async throws {
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        func little(_ values: (Int, bytes: Int)...) -> Data {
+            Data(values.flatMap { value, bytes in (0..<bytes).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } })
+        }
+        var index = Data(), at = 0
+        for (i, entry) in entries.values.enumerated() {
+            let name = Data(String(i).utf8)
+            let facts = little((20, 2), (0, 2), (entry.method, 2), (0, 2), (0x21, 2), (entry.checksum, 4), (entry.packedSize, 4), (entry.size, 4), (name.count, 2), (0, 2))
+            index += little((0x0201_4b50, 4), (20, 2)) + facts + little((0, 2), (0, 2), (0, 2), (0, 4), (at, 4)) + name
+            let header = little((0x0403_4b50, 4)) + facts + name
+            try handle.write(contentsOf: header)
+            let offset = try await dataOffset(entry)
+            var position = 0
+            while position < entry.packedSize {
+                try Task.checkCancellation()
+                let chunk = try await source.read(offset + position, min(1 << 20, entry.packedSize - position))
+                try handle.write(contentsOf: chunk)
+                position += chunk.count
+            }
+            at += header.count + entry.packedSize
+        }
+        try handle.write(contentsOf: index + little((0x0605_4b50, 4), (0, 4), (entries.count, 2), (entries.count, 2), (index.count, 4), (at, 4), (0, 2)))
     }
 
     private func dataOffset(_ entry: Entry) async throws -> Int {

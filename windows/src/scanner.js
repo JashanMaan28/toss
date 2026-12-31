@@ -37,8 +37,8 @@ export function verdict(status, output, files = []) {
   const lines = output.split(/\r?\n/), names = lines.flatMap(line => /: (\S+) FOUND$/.exec(line)?.[1] ?? [])
   const threat = names.find(name => !/^Heuristics\.(Limits\.Exceeded|Encrypted)/.test(name))
   if (threat) return { threat }
-  // Part of the file couldn't be looked at, so a clean result can't be trusted.
-  if (names.length) throw new ScanError('INCOMPLETE')
+  // Part of the file couldn't be looked at, so a clean result can't be trusted. ClamAV may say OK even so.
+  if (names.length || /^LibClamAV Error/m.test(output)) throw new ScanError('INCOMPLETE')
   if (status !== 0 || !files.every(file => lines.includes(`${file}: OK`) || lines.includes(`${file}: Empty file`))) throw new ScanError('SCAN_FAILED', output.slice(-400))
   return { threat: null }
 }

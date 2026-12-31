@@ -336,7 +336,7 @@ class Model(private val app: Application) {
         if (isShown) knocking = scope.launch {
             while (true) {
                 isOnline = isOnWifi(app)
-                answer = selected?.let { knock(it.host, it.port) }
+                answer = selected?.takeIf { moved == null }?.let { knock(it.host, it.port) }
                 delay(2000)
             }
         }

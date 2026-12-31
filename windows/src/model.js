@@ -306,7 +306,7 @@ export class Model extends EventEmitter {
       this.isShowingSettings = false
       const ask = async () => {
         const target = this.selected
-        const answer = target ? await knock(target.host, target.port) : null
+        const answer = target && !this.moved ? await knock(target.host, target.port) : null
         if (this.isShowingHelp && this.selected?.id === target?.id) { this.answer = answer; this.changed() }
       }
       ask()

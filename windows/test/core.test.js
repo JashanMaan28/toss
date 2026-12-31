@@ -74,6 +74,7 @@ test('never calls an unfinished scan clean', () => {
   assert.deepEqual(verdict(1, 'a: Heuristics.Limits.Exceeded.MaxFileSize FOUND\na: Win.Test-1 FOUND\n'), { threat: 'Win.Test-1' })
   assert.throws(() => verdict(1, 'a: Heuristics.Limits.Exceeded.MaxFileSize FOUND\n'), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(1, 'a: Heuristics.Encrypted.Zip FOUND\n'), { code: 'INCOMPLETE' })
+  assert.throws(() => verdict(0, 'LibClamAV Error: index_local_file_headers: Invalid offset\na: OK\n', ['a']), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(2, 'ERROR: no database'), { code: 'SCAN_FAILED' })
   assert.deepEqual(verdict(0, 'a: OK\r\nb: Empty file\r\n', ['a', 'b']), { threat: null })
   assert.throws(() => verdict(0, 'a: OK\n', ['a', 'b']), { code: 'SCAN_FAILED' }, 'a file that went missing')

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import fs from 'node:fs/promises'
 import { ScanError, hash } from './scanner.js'
 import { ZipArchive } from './zip.js'
 
@@ -76,10 +77,21 @@ export class Protection {
     }
     if (!this.isOn) throw new ScanError('ABORTED')
     if (this.cleared.has(sum)) return { threat: null }
-    const result = await this.scanner.scan([...parts, ...dataFiles].map(({ source }) => source.file), signal)
-    if (result.threat) return result
-    for (const { source } of parts) if (!await (await ZipArchive.open(source)).isConsistent()) throw new ScanError('INCOMPLETE')
-    this.cleared.add(sum)
-    return result
+    // Every part is scanned as it is, and again rewritten. There's only one way to read the second one.
+    const files = [...parts, ...dataFiles].map(({ source }) => source.file), plain = []
+    try {
+      let isOdd = false
+      for (const { source } of parts) {
+        const archive = await ZipArchive.open(source)
+        if (!await archive.isConsistent()) { isOdd = true; continue }
+        plain.push(`${source.file}.plain`)
+        await archive.rewrite(plain.at(-1), signal)
+      }
+      const result = await this.scanner.scan([...files, ...plain], signal)
+      if (result.threat) return result
+      if (isOdd) throw new ScanError('INCOMPLETE')
+      this.cleared.add(sum)
+      return result
+    } finally { for (const file of plain) await fs.rm(file, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
   }
 }
