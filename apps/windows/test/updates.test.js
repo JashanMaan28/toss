@@ -90,6 +90,20 @@ test('a swap that can’t start leaves everything as it was', async () => {
   assert.ok(!fs.existsSync(`${file}.new`))
 })
 
+test('Toss opens again if it can’t be swapped', async () => {
+  publish('1.2.0')
+  const { updates, runs } = make('portable')
+  updates.app.file = path.join(folder, 'gone', 'Toss.exe')
+  await updates.check()
+  const { staged } = updates
+  assert.equal(updates.install(), false)
+  assert.equal(runs.length, 0, 'only when asked')
+  updates.staged = staged
+  assert.ok(updates.install({ restart: true }))
+  const { env } = runs[0][2]
+  assert.deepEqual([env.TOSS_NEW, env.TOSS_FILE, env.TOSS_RESTART], ['', updates.app.file, '1'])
+})
+
 /** Leaves the way Toss does. Windows closes most of what a program started along with it. */
 const LEAVE = `
 import { Updates } from ${JSON.stringify(new URL('../src/updates.js', import.meta.url))}

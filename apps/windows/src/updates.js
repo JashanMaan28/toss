@@ -13,13 +13,18 @@ const HOURS = 3_600_000
 /**
  * The portable program is a wrapper that keeps its own file locked until Toss is gone, so something else has to swap it.
  * Both paths arrive as variables: nothing in a file name can become part of the command. No quotes in here, SWAPPER adds them.
+ * With nothing to swap in, it only waits for the file, because the wrapper deletes what a second copy would be running from.
  * If the old program is still marked as a download, the new one will be too. Starting it directly keeps Windows from asking again.
  */
 const SWAP = `
 for ($i = 0; $i -lt 240; $i++) {
-  try { [IO.File]::Replace($env:TOSS_NEW, $env:TOSS_FILE, [NullString]::Value); break } catch { [Threading.Thread]::Sleep(250) }
+  try {
+    if ($env:TOSS_NEW) { [IO.File]::Replace($env:TOSS_NEW, $env:TOSS_FILE, [NullString]::Value) }
+    else { [IO.File]::Open($env:TOSS_FILE, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None).Close() }
+    break
+  } catch { [Threading.Thread]::Sleep(250) }
 }
-[IO.File]::Delete($env:TOSS_NEW)
+if ($env:TOSS_NEW) { [IO.File]::Delete($env:TOSS_NEW) }
 if ($env:TOSS_RESTART) { [void][Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = $env:TOSS_FILE; UseShellExecute = $false }) }`
 /**
  * PowerShell needs a console, so a detached one ends at once without a word. One that isn't detached is closed along with Toss,
@@ -137,11 +142,17 @@ export class Updates {
       return true
     }
     // Next to the program, so the swap is a rename.
-    const next = `${app.file}.new`
-    try { fs.copyFileSync(staged, next) } catch { fs.rmSync(next, { force: true }); return false }
+    let next = `${app.file}.new`
+    const remove = () => { try { fs.rmSync(next, { force: true }) } catch {} }
+    try { fs.copyFileSync(staged, next) } catch {
+      remove()
+      // Toss can't write here, so the old version opens again.
+      if (!restart) return false
+      next = ''
+    }
     const { status } = this.runSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', SWAPPER],
       { stdio: 'ignore', windowsHide: true, timeout: 20_000, env: { ...process.env, TOSS_NEW: next, TOSS_FILE: app.file, TOSS_RESTART: restart ? '1' : '' } })
-    if (status !== 0) fs.rmSync(next, { force: true })
+    if (status !== 0 && next) remove()
     return status === 0
   }
 }
