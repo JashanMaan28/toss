@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -32,11 +34,11 @@ function publish(version, { sum, signature } = {}) {
   files = { '/latest/download/update.json': data, '/latest/download/update.json.sig': signature ?? sign(data),
     [`/download/v${version}/Toss-Setup.exe`]: program, [`/download/v${version}/Toss-Portable.exe`]: program }
 }
-function make(kind = 'windows') {
+function make(kind = 'windows', run) {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'toss-update-'))
-  const file = path.join(folder, 'Toss.exe'), runs = []
+  const file = path.join(folder, "Töss 1 & 'x' $a.exe"), runs = []
   fs.writeFileSync(file, 'old')
-  const updates = new Updates({ version: '1.1.0', app: { kind, file }, folder: path.join(folder, 'updates'), base, key, run: (...args) => { runs.push(args); return { unref() {} } } })
+  const updates = new Updates({ version: '1.1.0', app: { kind, file }, folder: path.join(folder, 'updates'), base, key, run: run ?? ((...args) => { runs.push(args); return { unref() {} } }) })
   return { updates, file, runs }
 }
 
@@ -66,14 +68,32 @@ test('an update downloads, then the installer runs on the way out', async () => 
   assert.equal(updates.install(), false, 'only once')
 })
 
-test('a portable copy replaces itself', async () => {
+test('a portable copy is swapped once it’s closed', async () => {
   publish('1.2.0')
   const { updates, file, runs } = make('portable')
   await updates.check()
+  assert.ok(updates.install({ restart: true }))
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old', 'still in use')
+  assert.deepEqual(fs.readFileSync(`${file}.new`), program)
+  const [[tool, args, { env }]] = runs
+  assert.match(tool, /powershell\.exe$/)
+  assert.ok(!args.join().includes(file))
+  assert.deepEqual([env.TOSS_NEW, env.TOSS_FILE, env.TOSS_RESTART], [`${file}.new`, file, '1'])
+})
+
+test('the swap waits for the file to be let go', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+  publish('1.2.0')
+  const { updates, file } = make('portable', spawn)
+  await updates.check()
+  // Only the owner can hold a file the way a running program does.
+  const holder = spawn('powershell.exe', ['-NoProfile', '-Command', '$f = [IO.File]::Open($env:HELD, "Open", "Read", "Read"); "held"; [void][Console]::In.ReadLine(); $f.Close()'], { env: { ...process.env, HELD: file } })
+  await once(holder.stdout, 'data')
   assert.ok(updates.install())
-  assert.deepEqual(fs.readFileSync(file), program)
-  assert.equal(fs.readFileSync(`${file}.old`, 'utf8'), 'old')
-  assert.equal(runs.length, 0)
+  await new Promise(resolve => setTimeout(resolve, 5000))
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old')
+  holder.stdin.end('\n')
+  while (!fs.readFileSync(file).equals(program)) await new Promise(resolve => setTimeout(resolve, 200))
+  while (fs.existsSync(`${file}.new`)) await new Promise(resolve => setTimeout(resolve, 200))
 })
 
 test('nothing bad or old is ever installed', async () => {

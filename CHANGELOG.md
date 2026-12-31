@@ -4,6 +4,12 @@ All notable changes to Toss are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+
+- The portable Windows app updates itself. Version 1.1.0 can't, so download this one by hand.
+
 ## [1.1.0] - 2026-12-30
 
 First public release. Version 1.0 can't update itself, so install this one by hand. After that, Toss stays up to date.
@@ -39,5 +45,6 @@ Never published here.
 - A list of the apps on your TV, to open or remove them.
 - Optional malware scanning, with ClamAV on computers and VirusTotal on Android.
 
-[Unreleased]: https://github.com/JashanMaan28/toss/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/JashanMaan28/toss/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/JashanMaan28/toss/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/JashanMaan28/toss/releases/tag/v1.1.0

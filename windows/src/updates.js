@@ -10,6 +10,18 @@ export const HOME = 'https://github.com/JashanMaan28/toss'
 const KEY = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQb8DdaTuz3DQJx4DCZw9P2JmM0IvEOqxwlAm8oHa6eo/GeRwYt8DbgD3lNOlcn4hsqg/3/343kSrMWZ0CNzyPA=='
 const HOURS = 3_600_000
 
+/**
+ * The portable program is a wrapper that keeps its own file locked until Toss is gone, so something else has to swap it.
+ * Both paths arrive as variables: nothing in a file name can become part of the command.
+ */
+const SWAP = `
+for ($i = 0; $i -lt 240; $i++) {
+  try { [IO.File]::Replace($env:TOSS_NEW, $env:TOSS_FILE, [NullString]::Value); break } catch { Start-Sleep -Milliseconds 250 }
+}
+[IO.File]::Delete($env:TOSS_NEW)
+if ($env:TOSS_RESTART) { [void][Diagnostics.Process]::Start($env:TOSS_FILE) }`
+const POWERSHELL = path.join(process.env.SystemRoot ?? '', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+
 const numbers = version => /^\d+\.\d+\.\d+$/.test(version ?? '') ? version.split('.').map(Number) : null
 export function isNewer(version, current) {
   const a = numbers(version), b = numbers(current)
@@ -52,8 +64,6 @@ export class Updates {
 
   start() {
     if (!this.app) return
-    // Left over from the last update.
-    if (this.app.kind === 'portable') fs.rm(`${this.app.file}.old`, { force: true }, () => {})
     if (this.isAutomatic) this.check()
     this.timer = setInterval(() => { if (this.isAutomatic) this.check() }, 6 * HOURS)
     this.timer.unref?.()
@@ -111,22 +121,17 @@ export class Updates {
     if (!this.staged) return false
     const { staged, app } = this
     this.staged = null
-    const go = (file, args = []) => this.run(file, args, { detached: true, stdio: 'ignore' }).unref()
+    const go = (file, args, more) => this.run(file, args, { detached: true, stdio: 'ignore', ...more }).unref()
     if (app.kind === 'windows') {
       // The installer waits for Toss to close, and keeps its settings.
       go(staged, ['--updated', '/S', ...(restart ? ['--force-run'] : [])])
       return true
     }
-    // Windows won't delete a running program, but it can be moved out of the way.
-    const next = `${app.file}.new`, old = `${app.file}.old`
-    try {
-      fs.copyFileSync(staged, next)
-      fs.rmSync(old, { force: true })
-      fs.renameSync(app.file, old)
-      try { fs.renameSync(next, app.file) } catch (error) { fs.renameSync(old, app.file); throw error }
-    } catch { fs.rmSync(next, { force: true }); return false }
-    fs.rmSync(staged, { force: true })
-    if (restart) go(app.file)
+    // Next to the program, so the swap is a rename.
+    const next = `${app.file}.new`
+    try { fs.copyFileSync(staged, next) } catch { fs.rmSync(next, { force: true }); return false }
+    go(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SWAP],
+      { windowsHide: true, env: { ...process.env, TOSS_NEW: next, TOSS_FILE: app.file, TOSS_RESTART: restart ? '1' : '' } })
     return true
   }
 }
