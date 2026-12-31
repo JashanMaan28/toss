@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import TossCore
 
@@ -27,6 +28,26 @@ private let environment = ProcessInfo.processInfo.environment
     @Test func `a real threat wins over a skipped part`() throws {
         let output = "x.apk: Heuristics.Limits.Exceeded.MaxFileSize FOUND\nx.apk: Andr.Trojan.X-1 FOUND\n"
         #expect(try MalwareScanner.verdict(status: 1, output: output) == .infected("Andr.Trojan.X-1"))
+    }
+
+    @Test func `scan progress keeps moving, never goes back and never ends early`() {
+        let now = Mutex(0.0), meter = ScanMeter(sizes: [10_000_000, 10_000_000]) { now.withLock { $0 } }
+        var last = -1.0
+        func wait(_ seconds: Int) {
+            for _ in 0..<seconds {
+                now.withLock { $0 += 1 }
+                #expect(meter.fraction > last && meter.fraction < 1)
+                last = meter.fraction
+            }
+        }
+        wait(20)
+        #expect(last < 0.599)
+        now.withLock { $0 += 10 }
+        meter.finish(1)
+        #expect(abs(meter.fraction - 15.1 / 25.2) < 0.001)
+        wait(40)
+        meter.finish(2)
+        #expect(meter.fraction == 1)
     }
 
     @Test func `download progress spans several files`() {

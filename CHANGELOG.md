@@ -9,6 +9,7 @@ All notable changes to Toss are listed here. The format follows [Keep a Changelo
 ### Fixed
 
 - The portable Windows app updates itself. Version 1.1.0 can't, so download this one by hand.
+- The progress bar moves while Toss checks an app for malware.
 
 ## [1.1.0] - 2026-12-30
 

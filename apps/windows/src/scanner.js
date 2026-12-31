@@ -32,6 +32,27 @@ export function meter(expected = DEFINITIONS_MB) {
   }
 }
 
+/**
+ * ClamAV only says when it's done with a file, so the time in between is a guess that never runs past the end.
+ * Getting ready takes about 5 seconds, then it's about a second for each MB.
+ */
+export function scanMeter(sizes, clock = () => performance.now() / 1000) {
+  const marks = [5], start = clock()
+  for (const size of sizes) marks.push(marks.at(-1) + 0.1 + Math.min(size / 1e6, 90))
+  let done = 0, doneAt = 0, highest = 0
+  return {
+    finish(count) { if (count > done && count < marks.length) { done = count; doneAt = clock() - start } },
+    get fraction() {
+      if (done === marks.length - 1) return 1
+      // Whatever is done already tells how fast this PC is with this app.
+      const from = done && marks[done], pace = done ? doneAt / from : 1, length = marks[done + 1] - from
+      const part = Math.max(0, clock() - start - doneAt) / Math.max(0.1, length * pace)
+      const eased = part < 0.7 ? part : 1 - 0.3 * Math.exp((0.7 - part) / 0.3)
+      return highest = Math.max(highest, (from + length * eased) / marks.at(-1))
+    },
+  }
+}
+
 const PROOF = 'Toss.Read'
 /** ClamAV leaves out anything in an app that's larger, without a word. */
 const LARGEST = 2000 << 20
@@ -125,8 +146,10 @@ export class Scanner {
   remove() { return fs.rm(this.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
 
   /** Scans everything that would go to the TV. Apps are scanned as they are, and again rewritten: there's only one way to read the second one. */
-  async check(apps, dataFiles, signal) {
-    const proof = randomBytes(64), copies = []
+  async check(apps, dataFiles, signal, progress = () => {}) {
+    const proof = randomBytes(64), copies = [], meter = scanMeter([...apps, ...dataFiles, ...apps].map(source => source.size))
+    const ticking = setInterval(() => progress(meter.fraction), 100)
+    progress(0)
     try {
       let isOdd = false
       for (const source of apps) {
@@ -135,13 +158,13 @@ export class Scanner {
         copies.push(`${source.file}.plain`)
         await archive.rewrite(copies.at(-1), proof, signal)
       }
-      const result = await this.scan([...apps, ...dataFiles].map(source => source.file), signal, copies, proof)
+      const result = await this.scan([...apps, ...dataFiles].map(source => source.file), signal, copies, proof, meter.finish)
       if (!result.threat && isOdd) throw new ScanError('INCOMPLETE')
       return result
-    } finally { for (const file of copies) await fs.rm(file, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
+    } finally { clearInterval(ticking); for (const file of copies) await fs.rm(file, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}) }
   }
 
-  async scan(files, signal, copies = [], proof = Buffer.alloc(0)) {
+  async scan(files, signal, copies = [], proof = Buffer.alloc(0), onFinished = () => {}) {
     const id = randomUUID(), all = [...files, ...copies], names = all.map((_, i) => `scan-${id}-${i}.apk`), list = `scan-${id}.txt`, mark = `scan-${id}.hsb`
     try {
       for (const [i, file] of all.entries()) {
@@ -155,7 +178,11 @@ export class Scanner {
       const { status, output } = await run(this.clamscan(this.folder),
         ['--no-summary', '--stdout', '--allmatch', '--alert-exceeds-max=yes', '--alert-encrypted=yes', '--max-filesize=2000M', '--max-scansize=4000M',
           '--max-files=200000', '--max-scantime=900000', '--database=db', ...copies.length ? [`--database=${mark}`] : [], `--file-list=${list}`],
-        { cwd: this.folder, env: this.env(this.folder), signal })
+        { cwd: this.folder, env: this.env(this.folder), signal, onOutput: text => {
+          // OK comes once it's done with a file. A match comes while it's still busy, so only the files before that are done.
+          const last = names.findLastIndex(name => text.includes(`${name}: `))
+          if (last >= 0) onFinished(text.includes(`${names[last]}: OK`) ? last + 1 : last)
+        } })
       return verdict(status, output, names.slice(0, files.length), names.slice(files.length))
     } finally {
       for (const name of [...names, list, mark]) await fs.rm(path.join(this.folder, name), { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})

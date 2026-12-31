@@ -76,9 +76,11 @@ function headline(title, detail) {
 }
 const scrubber = label => {
   const fill = h('i'), el = h('div.scrubber', { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill)
+  // Null while there's nothing to measure.
   el.set = (value, isWorking = false) => {
-    fill.style.transform = `translateX(${(value - 1) * 100}%)`
-    el.setAttribute('aria-valuenow', Math.round(value * 100))
+    el.classList.toggle('unknown', value === null)
+    fill.style.transform = value === null ? '' : `translateX(${(value - 1) * 100}%)`
+    value === null ? el.removeAttribute('aria-valuenow') : el.setAttribute('aria-valuenow', Math.round(value * 100))
     el.classList.toggle('working', isWorking)
   }
   el.set(0)
@@ -137,9 +139,13 @@ function setupPage() {
 }
 
 const isBusy = () => !!view.job && !['done', 'failed'].includes(view.job.step)
-const fraction = job => job.step === 'finishing' || job.step === 'done' ? 1 : job.total ? job.sent / job.total : 0
+function fraction({ step, sent, total }, { state, progress, scan }) {
+  if (step === 'reading') return null
+  if (step === 'scanning') return state === 'settingUp' ? progress : scan
+  return step === 'finishing' || step === 'done' ? 1 : total ? sent / total : 0
+}
 function status({ step, sent, total }) {
-  if (step === 'scanning') return view.protection.state === 'settingUp' ? `Setting up the scanner, ${percent(view.protection.progress)}` : 'Checking for malware'
+  if (step === 'scanning') return { settingUp: `Setting up the scanner, ${percent(view.protection.progress)}`, updating: 'Updating the scanner' }[view.protection.state] ?? 'Checking for malware'
   if (step === 'sending') return `${size(sent)} of ${size(total)}${view.waiting ? `, ${view.waiting} more after this` : ''}`
   return step === 'finishing' ? 'Installing. Your TV may ask you to confirm.' : 'Opening'
 }
@@ -150,7 +156,7 @@ function workingPage() {
   made.update = () => {
     const { job, protection } = view
     head.set(job.name, status(job))
-    bar.set(job.step === 'scanning' ? (protection.state === 'settingUp' ? protection.progress : 0) : fraction(job), job.step === 'finishing')
+    bar.set(fraction(job, protection), job.step === 'finishing')
   }
   return made
 }
@@ -331,7 +337,7 @@ function drawThrown() {
 function drawRoom() {
   const { job, launching, link, tv } = view
   const tint = arts.get(launching?.art ?? job?.art)?.tint
-  const level = isHovering || launching ? .85 : !job ? (link === 'ready' ? .45 : .28) : job.step === 'failed' ? .2 : job.step === 'done' ? 1 : job.step === 'clean' ? .6 : .25 + .6 * fraction(job)
+  const level = isHovering || launching ? .85 : !job ? (link === 'ready' ? .45 : .28) : job.step === 'failed' ? .2 : job.step === 'done' ? 1 : job.step === 'clean' ? .6 : .25 + .6 * (fraction(job, {}) ?? 0)
   for (const el of document.querySelectorAll('[data-tint]')) el.style.backgroundColor = tint ? rgb(tint) : ''
   document.querySelector('.glow.wide').style.opacity = level * .6
   document.querySelector('.glow.near').style.opacity = level * .75

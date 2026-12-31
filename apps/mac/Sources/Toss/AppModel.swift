@@ -28,9 +28,11 @@ final class AppModel {
             default: true
             }
         }
-        var progress: Double {
+        /// Nil while there's nothing to measure.
+        var progress: Double? {
             switch step {
-            case .reading, .scanning, .clean, .failed: 0
+            case .reading, .scanning: nil
+            case .clean, .failed: 0
             case .sending(let sent, let total): total > 0 ? Double(sent) / Double(total) : 0
             case .finishing, .done: 1
             }
@@ -624,7 +626,8 @@ final class AppModel {
         var sample = Job(file: file, origin: nil, info: info)
         switch state {
         case "hover": hover([file])
-        case "scanning": sample.step = .scanning; job = sample
+        case "scanning": protection.demo(.ready, scan: 0.42); sample.step = .scanning; job = sample
+        case "opening": job = sample
         case "clean": sample.step = .clean; job = sample
         case "infected": sample.step = .failed(Problem(threat: "Andr.Trojan.Sample-1", file: file)); job = sample
         case "settings": isShowingSettings = true

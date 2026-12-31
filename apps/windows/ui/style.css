@@ -107,6 +107,8 @@ body.hovering .tv { transform: scale(1.02); }
 .scrubber i { display: block; height: 100%; border-radius: inherit; background: var(--screen-ink); transform: translateX(-100%); transition: transform .15s linear, opacity .2s; }
 .scrubber.working i { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .45; } }
+.scrubber.unknown i { width: 30%; transform: none; animation: slide 1.1s ease-in-out infinite alternate; }
+@keyframes slide { to { transform: translateX(233%); } }
 
 .page.settings { justify-content: space-between; gap: 0; }
 .page.settings header { all: unset; display: flex; width: 100%; gap: calc(8 * var(--u)); align-items: center; margin-bottom: calc(8 * var(--u)); }
@@ -209,7 +211,8 @@ dialog button.danger { background: #c62f26; color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .page, .page.leaving { translate: none; filter: none; @starting-style { translate: none; filter: none; } }
   body.hovering .tv, #menu, dialog { transform: none; scale: 1; }
-  .scrubber.working i, .scanning .beam { animation: none; }
+  .scrubber.working i, .scrubber.unknown i, .scanning .beam { animation: none; }
+  .scrubber.unknown i { width: 100%; opacity: .3; }
   .scanning .beam { width: 100%; background: rgb(255 255 255 / .12); }
   .beam::after { display: none; }
   .spinner { animation-duration: 2s; }

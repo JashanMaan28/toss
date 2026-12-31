@@ -8,7 +8,7 @@ import { newKey, publicKey, sign } from '../src/adb.js'
 import { parseReply, question } from '../src/discovery.js'
 import { parseAddress } from '../src/model.js'
 import { fit, openPackage } from '../src/package.js'
-import { meter, verdict } from '../src/scanner.js'
+import { meter, scanMeter, verdict } from '../src/scanner.js'
 
 const sample = new URL('sample.apk', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 
@@ -84,6 +84,20 @@ test('never calls an unfinished scan clean', () => {
   assert.throws(() => verdict(2, 'ERROR: no database'), { code: 'SCAN_FAILED' })
   assert.deepEqual(verdict(0, 'a: OK\r\nb: Empty file\r\n', ['a', 'b']), { threat: null })
   assert.throws(() => verdict(0, 'a: OK\n', ['a', 'b']), { code: 'SCAN_FAILED' }, 'a file that went missing')
+})
+
+test('scan progress keeps moving, never goes back and never ends early', () => {
+  let now = 0, last = -1
+  const meter = scanMeter([10_000_000, 10_000_000], () => now)
+  const wait = seconds => { while (seconds--) { now++; const { fraction } = meter; assert.ok(fraction > last && fraction < 1); last = fraction } }
+  wait(20)
+  assert.ok(last < 0.599)
+  now += 10
+  meter.finish(1)
+  assert.ok(Math.abs(meter.fraction - 15.1 / 25.2) < 0.001)
+  wait(40)
+  meter.finish(2)
+  assert.equal(meter.fraction, 1)
 })
 
 test('adds up download progress across files', () => {

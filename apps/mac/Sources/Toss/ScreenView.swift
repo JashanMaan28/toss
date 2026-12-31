@@ -301,7 +301,7 @@ private struct JobView: View {
                     Spacer(minLength: 20)
                     Button("Cancel") { model.cancel() }.buttonStyle(ScreenButtonStyle(isPrimary: false, scale: scale))
                 }
-                Scrubber(progress: job.step == .scanning ? model.protection.setupProgress : job.progress, isWorking: job.step == .finishing, scale: scale)
+                Scrubber(progress: job.step == .scanning ? model.protection.setupProgress ?? model.protection.scanProgress : job.progress, isWorking: job.step == .finishing, scale: scale)
             }
         }
     }
@@ -327,7 +327,7 @@ private struct JobView: View {
             if let done = model.protection.setupProgress {
                 return "Setting up the scanner, \(done.formatted(.percent.precision(.fractionLength(0))))"
             }
-            return "Checking for malware"
+            return model.protection.state == .updating ? "Updating the scanner" : "Checking for malware"
         case .sending(let sent, let total):
             let more = model.queue.isEmpty ? "" : ", \(model.queue.count) more after this"
             return "\(sent.formatted(.byteCount(style: .file))) of \(total.formatted(.byteCount(style: .file)))\(more)"
@@ -344,15 +344,26 @@ private struct Scrubber: View {
     let isWorking: Bool
     let scale: Double
     @State private var isDimmed = false
+    @State private var isAcross = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Capsule().fill(Palette.screenInk.opacity(0.18))
             .overlay {
                 GeometryReader { box in
-                    Capsule().fill(Palette.screenInk)
-                        .frame(width: max(box.size.height, box.size.width * (progress ?? 0)))
-                        .opacity(progress == nil ? 0 : isDimmed ? 0.45 : 1)
+                    if let progress {
+                        Capsule().fill(Palette.screenInk)
+                            .frame(width: max(box.size.height, box.size.width * progress))
+                            .opacity(isDimmed ? 0.45 : 1)
+                    } else if reduceMotion {
+                        Capsule().fill(Palette.screenInk.opacity(0.3))
+                    } else {
+                        Capsule().fill(Palette.screenInk)
+                            .frame(width: box.size.width * 0.3)
+                            .offset(x: isAcross ? box.size.width * 0.7 : 0)
+                            .onAppear { withAnimation(.easeInOut(duration: 1.1).repeatForever()) { isAcross = true } }
+                            .onDisappear { isAcross = false }
+                    }
                 }
             }
             .frame(height: 5 * scale)
@@ -362,7 +373,7 @@ private struct Scrubber: View {
             }
             .accessibilityElement()
             .accessibilityLabel("Progress")
-            .accessibilityValue(progress.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "Checking for malware")
+            .accessibilityValue(progress.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "In progress")
     }
 }
 

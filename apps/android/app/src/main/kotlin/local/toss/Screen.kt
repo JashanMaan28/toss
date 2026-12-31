@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -152,7 +153,8 @@ private fun Working(model: Model, install: Install) {
     }
     Headline(install.name, color = ScreenInk, size = 24f)
     Label(status, Modifier.padding(top = 4.dp, bottom = 13.dp), ScreenQuiet, 14.sp, lines = 1)
-    Scrubber(install.progress, stage == Install.Stage.Finishing || stage == Install.Stage.Done)
+    val isMeasured = stage != Install.Stage.Reading && stage != Install.Stage.Scanning
+    Scrubber(install.progress.takeIf { isMeasured }, stage == Install.Stage.Finishing || stage == Install.Stage.Done)
 }
 
 @Composable
@@ -164,15 +166,18 @@ private fun Ended(model: Model, install: Install) {
     Words("${install.name} is on your TV", if (isHidden) "Made for phones, so your TV may hide it. Open it from here." else null)
 }
 
-/** Install progress, drawn like a video's. */
+/** Install progress, drawn like a video's. Null while there's nothing to measure. */
 @Composable
-private fun Scrubber(progress: Float, isWorking: Boolean) {
-    val shown by animateFloatAsState(progress, tween(160, easing = LinearEasing), label = "progress")
+private fun Scrubber(progress: Float?, isWorking: Boolean) {
+    val shown by animateFloatAsState(progress ?: 0f, tween(160, easing = LinearEasing), label = "progress")
+    val across = if (progress == null && !LocalCalm.current) rememberInfiniteTransition("unknown").animateFloat(0f, 0.7f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), "slide").value else null
     val pulse = if (isWorking && !LocalCalm.current) rememberInfiniteTransition("working").animateFloat(1f, 0.45f, infiniteRepeatable(tween(800), RepeatMode.Reverse), "pulse").value else 1f
-    Canvas(Modifier.fillMaxWidth().height(5.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) }) {
+    Canvas(Modifier.fillMaxWidth().height(5.dp).semantics { progressBarRangeInfo = progress?.let { ProgressBarRangeInfo(it, 0f..1f) } ?: ProgressBarRangeInfo.Indeterminate }) {
         val round = CornerRadius(size.height / 2)
         drawRoundRect(ScreenInk, cornerRadius = round, alpha = 0.18f)
-        if (shown > 0) drawRoundRect(ScreenInk, size = Size(max(size.height, size.width * shown), size.height), cornerRadius = round, alpha = pulse)
+        if (across != null) drawRoundRect(ScreenInk, Offset(size.width * across, 0f), Size(size.width * 0.3f, size.height), round)
+        else if (progress == null) drawRoundRect(ScreenInk, cornerRadius = round, alpha = 0.3f)
+        else if (shown > 0) drawRoundRect(ScreenInk, size = Size(max(size.height, size.width * shown), size.height), cornerRadius = round, alpha = pulse)
     }
 }
 

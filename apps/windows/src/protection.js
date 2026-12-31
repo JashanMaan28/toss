@@ -16,12 +16,14 @@ export async function fingerprint({ parts, dataFiles }) {
 export class Protection {
   state = 'off'
   progress = 0
+  /** Of the scan that's running, or null. */
+  scan = null
   cleared = new Set()
 
   constructor(scanner, onChange) { this.scanner = scanner; this.onChange = onChange }
 
   get isOn() { return this.state !== 'off' }
-  get view() { return { state: this.state, progress: this.progress, updatedAt: this.scanner.updatedAt } }
+  get view() { return { state: this.state, progress: this.progress, scan: this.scan, updatedAt: this.scanner.updatedAt } }
 
   set(state, progress = 0) { this.state = state; this.progress = progress; this.onChange() }
 
@@ -75,8 +77,10 @@ export class Protection {
     }
     if (!this.isOn) throw new ScanError('ABORTED')
     if (this.cleared.has(sum)) return { threat: null }
-    const result = await this.scanner.check(parts.map(part => part.source), dataFiles.map(file => file.source), signal)
-    if (!result.threat) this.cleared.add(sum)
-    return result
+    try {
+      const result = await this.scanner.check(parts.map(part => part.source), dataFiles.map(file => file.source), signal, done => { this.scan = done; this.onChange() })
+      if (!result.threat) this.cleared.add(sum)
+      return result
+    } finally { this.scan = null }
   }
 }

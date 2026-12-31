@@ -8,6 +8,8 @@ final class Protection {
 
     private(set) var state = State.off
     private(set) var updatedAt: Date?
+    /// Of the scan that's running. Nil when there's none.
+    private(set) var scanProgress: Double?
 
     @ObservationIgnored private var setup: Task<Void, any Error>?
     @ObservationIgnored private var cleared: Set<String> = []
@@ -88,12 +90,19 @@ final class Protection {
         }
         guard isOn else { throw CancellationError() }
         if cleared.contains(hash) { return .clean }
-        let verdict = try await scanner.scan(package)
+        let (values, report) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        defer { scanProgress = nil }
+        async let scanning = {
+            defer { report.finish() }
+            return try await scanner.scan(package) { report.yield($0) }
+        }()
+        for await value in values { withAnimation(.linear(duration: 0.12)) { scanProgress = value } }
+        let verdict = try await scanning
         if verdict == .clean { cleared.insert(hash) }
         return verdict
     }
 
     #if DEBUG
-    func demo(_ state: State) { self.state = state; updatedAt = .now }
+    func demo(_ state: State, scan: Double? = nil) { self.state = state; updatedAt = .now; scanProgress = scan }
     #endif
 }

@@ -88,7 +88,7 @@ struct RoomView: View {
         case .failed: return 0.2
         case .clean: return 0.6
         case .done: return 1
-        default: return 0.25 + 0.6 * job.progress
+        default: return 0.25 + 0.6 * (job.progress ?? 0)
         }
     }
 
