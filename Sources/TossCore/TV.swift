@@ -29,6 +29,11 @@ public struct Homes: Sendable, Equatable {
         set { places[id] = newValue }
     }
 
+    private static let cable = ""
+
+    /// Devices without an address are remembered as well, so nothing on the network can pass for one.
+    public mutating func remember(_ tv: TV) { places[tv.id] = tv.host ?? Self.cable }
+
     /// The new address, if a TV isn't where it was.
     public func moved(_ tv: TV?) -> String? {
         guard let tv, let host = tv.host, let home = places[tv.id], home != host else { return nil }
@@ -41,7 +46,8 @@ public struct Homes: Sendable, Equatable {
         var taken: Set<String> = []
         return (tvs.filter(isHome) + tvs.filter { !isHome($0) }).map { tv in
             var tv = tv
-            if !isHome(tv), let host = tv.host, case let other = "\(tv.id) (\(host))", taken.contains(tv.id) || places[other] != nil {
+            if !isHome(tv), let host = tv.host, case let other = "\(tv.id) (\(host))",
+               taken.contains(tv.id) || places[tv.id] == Self.cable || places[other] != nil {
                 tv.id = other
                 tv.name += " (\(host))"
             }

@@ -101,7 +101,7 @@ final class AppModel {
 
     func run() async {
         manual = (UserDefaults.standard.stringArray(forKey: "addresses") ?? []).map { TV(id: $0, name: $0, host: $0) }
-        for tv in manual where homes[tv.id] == nil { homes[tv.id] = tv.host }
+        for tv in manual where homes[tv.id] == nil { homes.remember(tv) }
         if selectedID == nil, trusted.isEmpty, !UserDefaults.standard.bool(forKey: "welcomed") { guide = .welcome }
         protection.start()
         updates.start()
@@ -210,7 +210,7 @@ final class AppModel {
         if let selectedID, trusted.insert(selectedID).inserted {
             UserDefaults.standard.set(Array(trusted), forKey: "known")
         }
-        if let tv = selected, let host = tv.host, homes[tv.id] == nil { homes[tv.id] = host }
+        if let tv = selected, homes[tv.id] == nil { homes.remember(tv) }
         setLink(.ready)
         Task { await loadApps() }
         startNext()
@@ -222,7 +222,7 @@ final class AppModel {
         work?.cancel()
         selectedID = tv.id
         hasTried = false
-        if homes[tv.id] == nil, !trusted.contains(tv.id) { homes[tv.id] = tv.host }
+        if homes[tv.id] == nil, !trusted.contains(tv.id) { homes.remember(tv) }
         UserDefaults.standard.set(tv.id, forKey: "tv")
         withAnimation(Motion.swap) {
             connection = nil
