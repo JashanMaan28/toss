@@ -1,7 +1,7 @@
 {
   "name": "toss",
   "productName": "Toss",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Drop an Android app and it installs on your TV.",
   "author": "JashanMaan28",
   "license": "MIT",
