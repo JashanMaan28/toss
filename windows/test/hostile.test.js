@@ -111,6 +111,9 @@ test('scans exactly what would be installed', async () => {
   const odd = Buffer.from(sample)
   odd.writeUInt16LE(odd.readUInt16LE(odd.indexOf('PK\x03\x04', 'latin1') + 8) ? 0 : 8, 8)
   assert.equal((await check(zip([{ name: 'base.apk', data: odd }])))[1], 'INCOMPLETE')
+  const huge = { method: 8, size: 2000 << 20 }, app = await FileSource.open(save(zip([{ name: 'classes.dex', data: Buffer.from('a'), method: 8, local: huge, index: huge }])))
+  await assert.rejects(scanner.check([app], [], new AbortController().signal), { code: 'INCOMPLETE' }, 'ClamAV would leave it out without a word')
+  await app.close()
   assert.notDeepEqual(seen[0][3], seen[1][3], 'a proof nobody can guess')
 })
 

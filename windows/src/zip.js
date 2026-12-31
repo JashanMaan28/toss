@@ -103,7 +103,7 @@ export class ZipArchive {
   /**
    * The same contents in the plainest possible ZIP, so a scanner can't read it any other way than Android does.
    * Zeros go first, so nothing in the app can make it look like another kind of file. `proof` goes last: a scanner that
-   * finds it has been through everything.
+   * finds it went through the whole ZIP. It may still have left out files over its limits, so check for those too.
    */
   async rewrite(file, proof, signal) {
     const archive = this

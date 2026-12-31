@@ -183,9 +183,17 @@ private let app = Item(name: "AndroidManifest.xml", data: manifest(package: "com
         #expect(try ask("/a: OK\n" + proof) == .clean)
         #expect(try ask("/a: OK\n" + proof + "/b: Win.Test-1 FOUND\n") == .infected("Win.Test-1"))
         #expect(throws: ScanError.incomplete) { try ask("/a: OK\n/b: OK\n") }
-        #expect(throws: ScanError.incomplete) { try ask("/a: OK\n" + proof + "/b: Heuristics.Encrypted.Zip FOUND\n") }
+        for alert in ["Encrypted.Zip", "Limits.Exceeded.MaxScanSize"] {
+            #expect(throws: ScanError.incomplete) { try ask("/a: OK\n" + proof + "/b: Heuristics.\(alert) FOUND\n") }
+        }
         #expect(throws: ScanError.self) { try ask(proof) }
         #expect(throws: ScanError.self) { try MalwareScanner.verdict(status: 0, output: "/a: OK\n/b: OK\n", files: ["/a"], copies: ["/b"]) }
+    }
+
+    @Test func `sees files that ClamAV would leave out`() async throws {
+        let huge = Says(packed: 1, size: 2000 << 20)
+        let archive = try await ZipArchive(Blob(data: zip([app, Item(name: "a", data: Data([1]), local: huge, index: huge)])))
+        #expect(archive.largest == 2000 << 20)
     }
 
     @Test func `a file that vanished isn’t clean`() throws {

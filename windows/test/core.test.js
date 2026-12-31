@@ -78,7 +78,7 @@ test('never calls an unfinished scan clean', () => {
   const proof = 'b: Toss.Read.UNOFFICIAL FOUND\n'
   assert.deepEqual(verdict(1, `a: OK\n${proof}`, ['a'], ['b']), { threat: null })
   assert.deepEqual(verdict(1, `a: OK\n${proof}b: Win.Test-1 FOUND\n`, ['a'], ['b']), { threat: 'Win.Test-1' })
-  for (const output of ['a: OK\nb: OK\n', `a: OK\n${proof}b: Heuristics.Encrypted.Zip FOUND\n`]) assert.throws(() => verdict(1, output, ['a'], ['b']), { code: 'INCOMPLETE' })
+  for (const output of ['a: OK\nb: OK\n', `a: OK\n${proof}b: Heuristics.Limits.Exceeded.MaxScanSize FOUND\n`, `a: OK\n${proof}b: Heuristics.Encrypted.Zip FOUND\n`]) assert.throws(() => verdict(1, output, ['a'], ['b']), { code: 'INCOMPLETE' })
   assert.throws(() => verdict(1, proof, ['a'], ['b']), { code: 'SCAN_FAILED' })
   assert.throws(() => verdict(0, 'a: OK\nb: OK\n', ['a'], ['b']))
   assert.throws(() => verdict(2, 'ERROR: no database'), { code: 'SCAN_FAILED' })
